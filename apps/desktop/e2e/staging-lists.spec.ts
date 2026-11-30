@@ -40,7 +40,8 @@ test('shows Staged above Unstaged, both always visible', async () => {
 
   await list(window, 'Unstaged').getByRole('button', { name: 'Stage all' }).click()
   await expect(list(window, 'Staged').getByRole('listitem')).toHaveCount(3)
-  expect(staged(repo)).toEqual(['a.txt', 'b.txt', 'c.txt'])
+  // The lists update before git finishes, so wait for git itself.
+  await expect.poll(() => staged(repo)).toEqual(['a.txt', 'b.txt', 'c.txt'])
   await list(window, 'Staged').getByRole('button', { name: 'Unstage all' }).click()
   await expect.poll(() => staged(repo)).toEqual([])
   await app.close()

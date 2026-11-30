@@ -19,8 +19,12 @@ export function LoadingState({ label }: { label: string }) {
   }, [])
   return (
     <div
+      // role="status" is already announced politely by screen readers. No
+      // explicit aria-live: dialogs (via the aria-hidden package) leave
+      // aria-live elements and everything around them visible behind them,
+      // so a loading message in the history would keep the list readable
+      // behind an open dialog.
       role="status"
-      aria-live="polite"
       data-testid="loading-state"
       className="flex h-full min-h-16 items-center justify-center gap-2 text-sm text-muted-foreground"
     >
