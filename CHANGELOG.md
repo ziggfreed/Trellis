@@ -6,6 +6,13 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+Version 0.8.0 was never published (its Windows build stopped on a failing test), so this release also brings everything listed under 0.8.0 in the changelog: the Files tab with Go to file and quick edits, browsing any branch, tag or commit, and Show in Files.
+
+### Fixed
+
+- Screen readers no longer read the page behind a dialog that opens while something is still loading (for example the history, just after opening a repository).
+- The Windows release build: a test compared file paths written with forward slashes (as git gives them) against backslashes.
+
 ## [0.8.0] - 2026-11-30
 
 ### Added
