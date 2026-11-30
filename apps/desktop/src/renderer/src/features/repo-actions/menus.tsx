@@ -38,6 +38,7 @@ import { BisectMenuItems } from '@/features/bisect/bisect'
 import { openStack } from '@/features/stacks/stack-dialog'
 import { highlightInHistory, togglePinnedHighlight } from '@/features/history/pinned-highlight'
 import { useRefs } from '@/features/repos/use-repo-data'
+import { browseFilesAt, showWorkingFile } from '@/features/files/file-actions'
 
 interface MenuProps {
   repo: string
@@ -86,6 +87,9 @@ export function BranchMenu({ repo, branch, children }: MenuProps & { branch: Ref
           <ContextMenuSeparator />
           <ContextMenuItem onSelect={() => highlightInHistory(repo, branch)}>
             Highlight in history
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => browseFilesAt(repo, branch.sha, branch.name)}>
+            Browse files
           </ContextMenuItem>
           <ContextMenuItem
             disabled={branch.isHead}
@@ -152,6 +156,9 @@ export function RemoteBranchMenu({ repo, branch, children }: MenuProps & { branc
           <ContextMenuItem onSelect={() => highlightInHistory(repo, branch)}>
             Highlight in history
           </ContextMenuItem>
+          <ContextMenuItem onSelect={() => browseFilesAt(repo, branch.sha, branch.name)}>
+            Browse files
+          </ContextMenuItem>
           <ContextMenuItem onSelect={() => void actions.openCompare(repo, branch.name)}>
             Compare with current branch
           </ContextMenuItem>
@@ -193,6 +200,9 @@ export function TagMenu({ repo, tag, children }: MenuProps & { tag: Ref }) {
         <>
           <ContextMenuItem onSelect={() => void actions.checkoutCommit(repo, tag.sha)}>
             Check out…
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => browseFilesAt(repo, tag.sha, tag.name)}>
+            Browse files
           </ContextMenuItem>
           <ContextMenuItem
             onSelect={() => void actions.createBranch(repo, { ref: tag.name, label: tag.name })}
@@ -283,6 +293,9 @@ export function CommitMenu({ repo, commit, children }: MenuProps & { commit: Com
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => void actions.checkoutCommit(repo, commit.sha)}>
             Check out…
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => browseFilesAt(repo, commit.sha)}>
+            Browse files at this commit
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => void actions.openCompare(repo, commit.sha)}>
             Compare with current branch
@@ -379,6 +392,9 @@ export function FileMenu({
           </ContextMenuItem>
           <ContextMenuItem onSelect={() => actions.openFileView(repo, path, 'history')}>
             File history
+          </ContextMenuItem>
+          <ContextMenuItem onSelect={() => showWorkingFile(repo, path)}>
+            Show in Files
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem

@@ -1,6 +1,6 @@
 /**
  * IPC handlers for submodules, Git LFS, saving files edited in the diff
- * view, image diffs, bisect and stacked branches. Spread into the full handler list in handlers.ts.
+ * view, the Files view, image diffs, bisect and stacked branches. Spread into the full handler list in handlers.ts.
  *
  * Network commands (updating or adding submodules) report progress and can
  * be cancelled, like fetch and push (see remoteOperation).
@@ -30,6 +30,8 @@ type ContentChannel =
   | 'repo:lfsLock'
   | 'repo:lfsUnlock'
   | 'repo:writeWorkingFile'
+  | 'repo:listFiles'
+  | 'repo:readFileAt'
   | 'repo:getImageDiff'
   | 'repo:getBisect'
   | 'repo:bisectStart'
@@ -172,6 +174,21 @@ export function createContentHandlers(sendProgress: ProgressSender): ContentHand
     },
 
     // --- Editing ---------------------------------------------------------------
+    // --- Files view ----------------------------------------------------------
+    'repo:listFiles': (path, revision) => {
+      assertString(path, 'path')
+      if (revision !== null) assertRefArg(revision, 'revision')
+      return git.listFiles(path, revision)
+    },
+    'repo:readFileAt': (path, revision, file) => {
+      assertString(path, 'path')
+      assertRefArg(revision, 'revision')
+      // Checked like a working-tree path, so it can't escape the repository
+      // or be read by git as something other than a path.
+      assertFileInRepo(path, file)
+      return git.readFileAt(path, revision, file)
+    },
+
     'repo:writeWorkingFile': (path, file, content) => {
       assertString(path, 'path')
       assertFileInRepo(path, file)

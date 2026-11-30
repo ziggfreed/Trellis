@@ -20,6 +20,7 @@ On a Mac, use `Cmd` instead of `Ctrl`, except for `Ctrl+Tab`, `Ctrl+Shift+Tab` a
 | Undo / redo                     | `Ctrl+Z` / `Ctrl+Shift+Z`            |
 | Search commits                  | `Ctrl+F`                             |
 | Find branches, tags and stashes | `Ctrl+Shift+F`                       |
+| Go to file                      | `Ctrl+P`                             |
 | History / Changes               | `Ctrl+Shift+H` / `Ctrl+Shift+G`      |
 | Commit                          | `Ctrl+Enter` in the commit box       |
 | Save a file being edited        | `Ctrl+S`                             |

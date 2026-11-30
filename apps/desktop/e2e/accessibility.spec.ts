@@ -66,6 +66,14 @@ for (const theme of ['light', 'dark'] as const) {
     await window.keyboard.press('Escape')
     await window.getByRole('radio', { name: 'Graph' }).click()
 
+    await window.getByRole('tab', { name: /Files/ }).click()
+    await window.locator('[data-testid="file-row"][data-path="README.md"]').click()
+    await expect(window.getByTestId('file-editor')).toBeVisible()
+    await check('files')
+    await window.keyboard.press('ControlOrMeta+p')
+    await check('go to file')
+    await window.keyboard.press('Escape')
+
     await window.getByRole('tab', { name: /Changes/ }).click()
     await window
       .getByRole('button', { name: /README\.md/ })

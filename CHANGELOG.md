@@ -6,6 +6,13 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Files tab**: every file in the repository as a folder tree, with changed files marked and ignored folders greyed out. Open a file to read it with syntax highlighting, see its **Blame** or **History**, jump to its changes, or open it in your editor. **Go to file** (`Ctrl/Cmd+P`) finds a file from a few letters of its name.
+- **Quick edits**: edit working-tree files in the Files tab and save with `Ctrl/Cmd+S`. Unsaved edits are kept while you switch files, tabs or repositories, and Trellis asks before closing with any left.
+- **Browse any branch, tag or commit's files** (read-only) from the picker above the tree, or **Browse files** in the right-click menu of a branch, tag or commit. Blame from there shows the file as of that commit.
+- **Show in Files** in the right-click menu of a changed file.
+
 ### Changed
 
 - **Dates show the date and time** at a glance ("Today, 14:05", "28 Nov, 14:05") instead of "3 hours ago". Prefer relative dates? Choose **Relative** under **Dates** in the history's Columns menu or in **Settings > General**. Hovering a date shows the full date and time and how long ago, in either style.

@@ -36,6 +36,8 @@ import { ScanDialog } from '@/features/home/scan-dialog'
 import { Dialogs } from '@/features/dialogs/dialogs'
 import { AuthPrompt } from '@/features/auth/auth-prompt'
 import { CommandPalette } from '@/features/command-palette/command-palette'
+import { QuickOpen } from '@/features/files/quick-open'
+import { useUnsavedDraftsGuard } from '@/features/files/drafts'
 import { RebaseDialog } from '@/features/rebase/rebase-dialog'
 import { DropMenu } from '@/features/drag-drop/drop-menu'
 import { SettingsDialog } from '@/features/settings/settings-dialog'
@@ -81,6 +83,7 @@ function MainLayout({ gitVersion }: { gitVersion: string }) {
   useKeyboardShortcuts()
   useRepoSync()
   useBusyNotices()
+  useUnsavedDraftsGuard()
   usePluginSync()
   useUpdateSync()
   const connectCommandLog = useCommandLogStore((s) => s.connect)
@@ -108,6 +111,7 @@ function MainLayout({ gitVersion }: { gitVersion: string }) {
       <Dialogs />
       <AuthPrompt />
       <CommandPalette />
+      <QuickOpen />
       <RebaseDialog />
       <DropMenu />
       <SettingsDialog />

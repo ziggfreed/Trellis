@@ -406,6 +406,13 @@ test('wiki screenshots', async () => {
   await shot(window, 'history-timeline')
   await window.getByRole('radio', { name: 'Graph' }).click()
 
+  // The Files view, with a file open.
+  await window.getByRole('tab', { name: /Files/ }).click()
+  await window.locator('[data-testid="file-row"][data-path="index.html"]').click()
+  await expect(window.locator('[data-testid="file-editor"] .cm-content')).toContainText('Acme')
+  await shot(window, 'files')
+  await window.getByRole('tab', { name: /History/ }).click()
+
   // Side-by-side diff of a commit.
   await rows.filter({ hasText: 'Follow the system theme' }).click()
   await window

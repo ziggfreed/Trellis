@@ -8,6 +8,7 @@
  * Mod+1 ... Mod+9 (jump to tab N) are fixed and not listed there.
  * Undo/redo don't fire while typing in a text box, where they undo text.
  */
+import { openQuickOpen } from '@/features/files/quick-open'
 import { useEffect } from 'react'
 import { useRepos } from '@/features/repos/use-repos'
 import { repoActions } from '@/features/repos/repo-actions'
@@ -65,6 +66,8 @@ export function useKeyboardShortcuts() {
       'sidebar.search': () => focusSoon('[aria-label="Find branches, tags and stashes"]'),
       'view.history': () => setView({ view: 'history' }),
       'view.changes': () => setView({ view: 'changes' }),
+      'view.files': () => setView({ view: 'files' }),
+      'files.quickOpen': () => repo && openQuickOpen(),
       'git.fetch': () => repo && void actions.fetchAll(repo),
       'git.pull': () => repo && void actions.pull(repo),
       'git.push': () => repo && void actions.push(repo),
