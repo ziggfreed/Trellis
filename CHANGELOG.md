@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
 Version 0.8.0 was never published (its Windows build stopped on a failing test), so this release also brings everything listed under 0.8.0 in the changelog: the Files tab with Go to file and quick edits, browsing any branch, tag or commit, and Show in Files.
 
 ### Fixed
