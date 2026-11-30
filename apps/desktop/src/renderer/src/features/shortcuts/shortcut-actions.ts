@@ -35,6 +35,8 @@ export const SHORTCUT_ACTIONS: ShortcutAction[] = [
   },
   { id: 'view.history', label: 'Show history', defaultShortcut: 'Mod+Shift+H' },
   { id: 'view.changes', label: 'Show changes', defaultShortcut: 'Mod+Shift+G' },
+  { id: 'view.files', label: 'Show files', defaultShortcut: '' },
+  { id: 'files.quickOpen', label: 'Go to file', defaultShortcut: 'Mod+P' },
   { id: 'git.fetch', label: 'Fetch', defaultShortcut: '' },
   { id: 'git.pull', label: 'Pull', defaultShortcut: '' },
   { id: 'git.push', label: 'Push', defaultShortcut: '' },

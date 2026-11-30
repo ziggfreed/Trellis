@@ -2,6 +2,7 @@
  * Trellis's own commands for the command palette. Most call the same
  * functions as the menus and toolbar (features/repo-actions/actions.ts).
  */
+import { openQuickOpen } from '@/features/files/quick-open'
 import { api } from '@/lib/api'
 import { runAction } from '@/lib/run-action'
 import { localBranches, remoteBranchShortName } from '@/features/sidebar/group-refs'
@@ -229,6 +230,21 @@ export function builtInCommands(context: CommandContext): Command[] {
         setView({ view: 'history' })
         focusLater('[aria-label="Search commits"]')
       },
+    },
+    {
+      id: 'view.files',
+      title: 'Show files',
+      group: 'View',
+      shortcut: shortcutLabel('view.files'),
+      run: () => setView({ view: 'files' }),
+    },
+    {
+      id: 'files.quickOpen',
+      title: 'Go to file…',
+      group: 'View',
+      shortcut: shortcutLabel('files.quickOpen'),
+      // After the palette closes, so the two dialogs don't fight over focus.
+      run: () => void setTimeout(openQuickOpen, 0),
     },
     {
       id: 'sidebar.search',

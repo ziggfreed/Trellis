@@ -9,6 +9,7 @@
 **Everyday work**
 
 - [History and diffs](History-and-Diffs)
+- [Browsing and editing files](Browsing-and-Editing-Files)
 - [Staging and committing](Staging-and-Committing)
 - [Branches and remotes](Branches-and-Remotes)
 - [Merges, rebases and conflicts](Merges-Rebases-and-Conflicts)

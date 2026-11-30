@@ -13,6 +13,7 @@ Trellis is a free, open-source desktop app for working with git repositories on 
 ## Everyday work
 
 - [History and diffs](History-and-Diffs): the commit graph, searching and filtering, comparing, blame, and image, Markdown and JSON diffs.
+- [Browsing and editing files](Browsing-and-Editing-Files): the Files tab, Go to file (Ctrl+P), quick edits, and browsing any branch, tag or commit.
 - [Staging and committing](Staging-and-Committing): choose exactly what goes in a commit, down to single lines.
 - [Branches and remotes](Branches-and-Remotes): create and switch branches, fetch, pull and push, drag and drop branches, and clean up old ones.
 - [Merges, rebases and conflicts](Merges-Rebases-and-Conflicts): merging, interactive rebase and the conflict editor.

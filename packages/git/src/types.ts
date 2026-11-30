@@ -154,6 +154,14 @@ export interface TimelinePage {
   hasMore: boolean
 }
 
+/** The files in a repository (see `listFiles`). */
+export interface FileList {
+  /** File paths relative to the repository root, sorted. */
+  files: string[]
+  /** Ignored folders (ending in "/") and files in the working tree. */
+  ignored: string[]
+}
+
 /** How far a branch has moved away from another (see `getAheadBehind`). */
 export interface AheadBehind {
   /** Commits on the branch that the other doesn't have. */

@@ -54,6 +54,7 @@ import type {
   AheadBehind,
   TimelinePage,
   TimelineRange,
+  FileList,
 } from '@trellis/git/types'
 import type { FilePatch } from '@trellis/git/patch'
 import type { CommandArgs, CommitDecoration, Contributions, PanelItem } from '@trellis/plugin-api'
@@ -648,6 +649,12 @@ export interface IpcContract {
   'repo:removeWorktree': { args: [path: string, folder: string, force: boolean]; result: void }
   'repo:pruneWorktrees': { args: [path: string]; result: void }
 
+  // --- Files view ---------------------------------------------------------------
+  /** Every file in the working tree (revision null) or at a branch, tag or commit. */
+  'repo:listFiles': { args: [path: string, revision: string | null]; result: FileList }
+  /** A file's content at a branch, tag or commit. */
+  'repo:readFileAt': { args: [path: string, revision: string, file: string]; result: FileContent }
+
   // --- Conflicts ----------------------------------------------------------------
   /** Read a working-tree file (e.g. a conflicted one, with its markers). */
   'repo:readWorkingFile': { args: [path: string, file: string]; result: FileContent }
@@ -889,6 +896,8 @@ const channelMap: Record<IpcChannel, true> = {
   'repo:removeWorktree': true,
   'repo:pruneWorktrees': true,
   'repo:readWorkingFile': true,
+  'repo:listFiles': true,
+  'repo:readFileAt': true,
   'repo:saveResolvedFile': true,
   'repo:resolveFileWith': true,
   'repo:getRebaseCommits': true,

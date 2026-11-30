@@ -10,7 +10,8 @@
  *   │ stashes  │                 │                     │
  *   └──────────┴─────────────────┴─────────────────────┘
  *
- * In the Changes view the file list and diff sit side by side.
+ * In the Changes view the file list and diff sit side by side. The Files
+ * view (features/files) browses every file, at the working tree or a commit.
  * All panels can be resized by dragging the dividers; their sizes are kept
  * between launches (features/layout/panel-layout.ts).
  */
@@ -19,6 +20,7 @@ import {
   FilePen,
   FileText,
   FolderOpen,
+  FolderTree,
   GitCommitHorizontal,
   GitCompare,
   SquareTerminal,
@@ -31,6 +33,8 @@ import { api } from '@/lib/api'
 import { useStatus } from '@/features/repos/use-repo-data'
 import { RepoSidebar } from '@/features/sidebar/repo-sidebar'
 import { HistoryPanel } from '@/features/history/history-panel'
+import { FilesView } from '@/features/files/files-view'
+import { useDraftPaths } from '@/features/files/drafts'
 import { CommitDetails } from '@/features/history/commit-details'
 import { ChangesList } from '@/features/changes/changes-list'
 import { CommitBox } from '@/features/changes/commit-box'
@@ -56,6 +60,7 @@ import { BisectBanner } from '@/features/bisect/bisect'
 export function RepoView({ repo }: { repo: RepoTab }) {
   const [view, setView] = useRepoView(repo.path)
   const changeCount = useStatus(repo.path).data?.files.length ?? 0
+  const draftCount = useDraftPaths(repo.path).length
   const outerLayout = usePanelLayout('repo-layout', ['sidebar', 'main'])
 
   return (
@@ -111,6 +116,19 @@ export function RepoView({ repo }: { repo: RepoTab }) {
                   </span>
                 )}
               </ViewTab>
+              <ViewTab
+                active={view.view === 'files'}
+                onClick={() => setView({ view: 'files' })}
+                icon={<FolderTree />}
+              >
+                Files
+                {draftCount > 0 && (
+                  <span
+                    className="size-1.5 rounded-full bg-brand"
+                    title={`${draftCount} unsaved ${draftCount === 1 ? 'file' : 'files'}`}
+                  />
+                )}
+              </ViewTab>
             </div>
             <div className="ml-auto flex items-center gap-1">
               <RepoToolbar repoPath={repo.path} />
@@ -155,6 +173,8 @@ export function RepoView({ repo }: { repo: RepoTab }) {
               <FileView repoPath={repo.path} file={view.file} />
             ) : view.view === 'compare' && view.compare ? (
               <CompareView repoPath={repo.path} compare={view.compare} />
+            ) : view.view === 'files' ? (
+              <FilesView repoPath={repo.path} />
             ) : view.view === 'history' ? (
               <HistoryLayout repoPath={repo.path} />
             ) : (

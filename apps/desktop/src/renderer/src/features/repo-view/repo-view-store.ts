@@ -24,8 +24,26 @@ export interface CompareState {
   head: string
 }
 
+/**
+ * What the Files view shows: the working tree (revision null) or the files
+ * of a commit, and the selected file.
+ */
+export interface FilesState {
+  /** Commit whose files are shown (full hash), or null for the working tree. */
+  revision: string | null
+  /** How to name that commit: a branch or tag name, or a short hash. */
+  revisionLabel: string | null
+  /** The selected file, if any. */
+  path: string | null
+  /**
+   * Set when a file is opened from elsewhere (Go to file, a menu), so the
+   * tree opens its folders and scrolls to it. Cleared once done.
+   */
+  reveal: boolean
+}
+
 export interface RepoViewState {
-  view: 'history' | 'changes' | 'file' | 'compare'
+  view: 'history' | 'changes' | 'file' | 'compare' | 'files'
   /** Selected commit in the history list. */
   selectedSha: string | null
   /**
@@ -65,6 +83,8 @@ export interface RepoViewState {
   file: FileViewState | null
   /** The refs shown in the Compare view, if any. */
   compare: CompareState | null
+  /** The Files view's commit and selected file. */
+  files: FilesState
 }
 
 const DEFAULT_VIEW: RepoViewState = {
@@ -84,6 +104,7 @@ const DEFAULT_VIEW: RepoViewState = {
   amend: false,
   file: null,
   compare: null,
+  files: { revision: null, revisionLabel: null, path: null, reveal: false },
 }
 
 interface RepoViewStore {

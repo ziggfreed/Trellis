@@ -7,7 +7,7 @@
  */
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, shell, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, shell, nativeTheme } from 'electron'
 import { registerIpcHandlers } from './ipc/handlers'
 import { SettingsStore } from './services/settings-store'
 import { keepLogReaders } from './services/log-cache'
@@ -54,6 +54,22 @@ function createWindow(): BrowserWindow {
   })
 
   window.once('ready-to-show', () => window.show())
+
+  // The UI blocks closing while there are unsaved edits in the Files view
+  // (a "beforeunload" handler, features/files/drafts.ts). Electron then
+  // asks us what to do, rather than showing its own dialog.
+  window.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(window, {
+      type: 'warning',
+      buttons: ['Close without saving', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+      message: 'You have unsaved edits',
+      detail: 'Some files you edited in the Files view haven’t been saved. Close anyway?',
+    })
+    // preventDefault here means "ignore the UI's objection and close".
+    if (choice === 0) event.preventDefault()
+  })
 
   // Open web links in the user's browser, never inside the app window.
   window.webContents.setWindowOpenHandler(({ url }) => {

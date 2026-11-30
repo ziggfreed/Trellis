@@ -32,7 +32,7 @@ function toContent(data: Buffer): FileContent {
  * Read a file from git's object database. `spec` is "<rev>:<path>" (from a
  * commit) or ":<path>" (from the index). Returns `missing` if it doesn't exist.
  */
-async function readBlob(repoPath: string, spec: string): Promise<FileContent> {
+export async function readBlob(repoPath: string, spec: string): Promise<FileContent> {
   // Ask for the size first so we never load a huge file into memory.
   const size = await runGit(['cat-file', '-s', spec], { cwd: repoPath, okExitCodes: [0, 128] })
   if (size.exitCode !== 0) return { kind: 'missing' }
