@@ -13,7 +13,7 @@ import { History } from 'lucide-react'
 import type { RecentMessage } from '@shared/ipc'
 import { api } from '@/lib/api'
 import { repoKeys } from '@/lib/query-client'
-import { formatRelativeDate } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
@@ -80,6 +80,7 @@ function MessageRow(props: {
   message: RecentMessage
   onUse: (parts: { summary?: string; description?: string }) => void
 }) {
+  const dates = useDates()
   const { summary, description, date } = props.message
   return (
     <li className="group/msg relative">
@@ -93,7 +94,7 @@ function MessageRow(props: {
           {summary}
         </span>
         <span className="w-full truncate text-xs text-muted-foreground">
-          {formatRelativeDate(date)}
+          {dates.format(date)}
           {description && ` · ${description.split('\n')[0]}`}
         </span>
       </button>

@@ -129,11 +129,16 @@ export interface Settings {
   historyColumns: HistoryColumn[]
   /** How the history is drawn: the vertical commit graph or the horizontal timeline. */
   historyView: HistoryView
+  /** How dates are shown in lists: date and time, or relative ("3 hours ago"). */
+  dateDisplay: DateDisplay
   /** Order of the commit graph: each branch's commits together, or by date (see LogOrder). */
   historyOrder: LogOrder
   /** Show a tip card on the home screen (renderer features/tips). */
   showTips: boolean
 }
+
+/** How dates are shown in lists (Settings > General > Dates). */
+export type DateDisplay = 'absolute' | 'relative'
 
 /** The history's two views (switched in the history toolbar). */
 export type HistoryView = 'graph' | 'timeline'

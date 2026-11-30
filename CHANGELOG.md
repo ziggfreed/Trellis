@@ -8,6 +8,7 @@ All notable changes to Trellis are listed here. The format follows
 
 ### Changed
 
+- **Dates show the date and time** at a glance ("Today, 14:05", "28 Nov, 14:05") instead of "3 hours ago". Prefer relative dates? Choose **Relative** under **Dates** in the history's Columns menu or in **Settings > General**. Hovering a date shows the full date and time and how long ago, in either style.
 - **Faster staging, unstaging and discarding**: files move between the lists the moment you click, and each action runs a third as many git commands as before (8 instead of 24 for staging a file), which matters most on Windows.
 - **Opening a repository is quicker**: it no longer reloads everything a second time once the file watcher is ready (only when branches changed in the meantime).
 - **Slow operations say what's happening**: a commit, merge, rebase, checkout, stash, undo and other changes still running after a moment show a "…" notice (for example while a pre-commit hook runs) until they finish. Quick ones show nothing.

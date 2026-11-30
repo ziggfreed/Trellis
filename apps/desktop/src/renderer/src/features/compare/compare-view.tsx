@@ -15,12 +15,14 @@ import { ChangeBadge } from '@/components/change-badge'
 import { FilePath } from '@/components/file-path'
 import { DiffPanel } from '@/features/diff/diff-panel'
 import { cn } from '@/lib/utils'
-import { formatRelativeDate, shortSha } from '@/lib/format'
+import { shortSha } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 
 /** Show a long commit hash short, but leave branch names alone. */
 const label = (ref: string) => (/^[0-9a-f]{40}$/.test(ref) ? shortSha(ref) : ref)
 
 export function CompareView({ repoPath, compare }: { repoPath: string; compare: CompareState }) {
+  const dates = useDates()
   const [view, setView] = useRepoView(repoPath)
   const { data, error } = useComparison(repoPath, compare.base, compare.head)
   const selected = view.selectedFile?.kind === 'range' ? view.selectedFile : null
@@ -146,7 +148,7 @@ export function CompareView({ repoPath, compare }: { repoPath: string; compare: 
                       </span>
                       <span className="min-w-0 flex-1 truncate">{commit.subject}</span>
                       <span className="shrink-0 text-xs text-muted-foreground">
-                        {formatRelativeDate(commit.authorDate)}
+                        {dates.format(commit.authorDate)}
                       </span>
                     </button>
                   </li>

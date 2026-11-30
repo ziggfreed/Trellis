@@ -3,6 +3,7 @@
  * in four tabs: General, Keyboard shortcuts, AI and Plugins.
  * Each control saves immediately; there's no OK button to forget.
  */
+import { DATE_OPTIONS } from '@/features/history/columns-menu'
 import { create } from 'zustand'
 import type { Settings } from '@shared/ipc'
 import {
@@ -102,6 +103,16 @@ export function SettingsDialog() {
                   { value: 'light', label: 'Light' },
                   { value: 'dark', label: 'Dark' },
                 ]}
+              />
+            </Field>
+            <Field id="setting-dates" label="Dates">
+              <Select
+                id="setting-dates"
+                value={settings.dateDisplay}
+                onChange={(dateDisplay) =>
+                  update({ dateDisplay: dateDisplay as Settings['dateDisplay'] })
+                }
+                options={DATE_OPTIONS}
               />
             </Field>
             <Field id="setting-diff" label="Diffs">

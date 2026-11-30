@@ -25,7 +25,7 @@ export const COLUMNS: ColumnDef[] = [
     hint: 'Files and lines changed (merges: what they brought in)',
   },
   { id: 'author', label: 'Author', width: 'w-36' },
-  { id: 'date', label: 'Date', width: 'w-28', hint: 'When the change was written' },
+  { id: 'date', label: 'Date', width: 'w-36', hint: 'When the change was written' },
   {
     id: 'committer',
     label: 'Committer',
@@ -35,7 +35,7 @@ export const COLUMNS: ColumnDef[] = [
   {
     id: 'commitDate',
     label: 'Commit date',
-    width: 'w-28',
+    width: 'w-36',
     hint: 'When the commit was made or last rewritten',
   },
   { id: 'sha', label: 'Commit', width: 'w-16', hint: 'Short hash' },

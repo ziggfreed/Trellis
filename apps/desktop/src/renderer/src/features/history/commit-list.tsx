@@ -24,7 +24,8 @@ import { GitBranch, X } from 'lucide-react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import type { Commit } from '@shared/ipc'
 import { cn } from '@/lib/utils'
-import { formatDateTime, formatRelativeDate, shortSha } from '@/lib/format'
+import { shortSha } from '@/lib/format'
+import { useDates, type Dates } from '@/features/settings/use-dates'
 import { useLog, useRefs, useStatus } from '@/features/repos/use-repo-data'
 import { useRepoView } from '@/features/repo-view/repo-view-store'
 import { refsBySha } from '@/features/sidebar/group-refs'
@@ -133,6 +134,7 @@ export function CommitList({ repoPath, matches }: CommitListProps) {
   const graphLanes = Math.min(visibleLanes, MAX_GRAPH_LANES)
 
   const columns = visibleColumns(useSettingsStore((s) => s.settings.historyColumns))
+  const dates = useDates()
   const showStats = columns.some((c) => c.id === 'changes')
   const visibleShas = items.map((item) => commits[item.index]?.sha ?? '')
   const stats = useCommitStats(repoPath, visibleShas, showStats)
@@ -352,9 +354,9 @@ export function CommitList({ repoPath, matches }: CommitListProps) {
                         column.id === 'sha' && 'font-mono',
                         dimmed && 'opacity-40',
                       )}
-                      {...cellTitle(column, commit, stats[commit.sha])}
+                      {...cellTitle(column, commit, stats[commit.sha], dates)}
                     >
-                      {cellContent(column, commit, stats[commit.sha])}
+                      {cellContent(column, commit, stats[commit.sha], dates)}
                     </span>
                   ))}
                 </div>
@@ -368,7 +370,12 @@ export function CommitList({ repoPath, matches }: CommitListProps) {
 }
 
 /** The text in one optional column of a commit's row. */
-function cellContent(column: ColumnDef, commit: Commit, stats: CommitStats | undefined) {
+function cellContent(
+  column: ColumnDef,
+  commit: Commit,
+  stats: CommitStats | undefined,
+  dates: Dates,
+) {
   switch (column.id) {
     case 'changes':
       if (!stats) return null
@@ -382,18 +389,23 @@ function cellContent(column: ColumnDef, commit: Commit, stats: CommitStats | und
     case 'author':
       return commit.authorName
     case 'date':
-      return formatRelativeDate(commit.authorDate)
+      return dates.format(commit.authorDate)
     case 'committer':
       return commit.committerName
     case 'commitDate':
-      return formatRelativeDate(commit.commitDate)
+      return dates.format(commit.commitDate)
     case 'sha':
       return shortSha(commit.sha)
   }
 }
 
 /** Hover text for a cell: the full value where the cell shows a short one. */
-function cellTitle(column: ColumnDef, commit: Commit, stats: CommitStats | undefined) {
+function cellTitle(
+  column: ColumnDef,
+  commit: Commit,
+  stats: CommitStats | undefined,
+  dates: Dates,
+) {
   switch (column.id) {
     case 'changes':
       return stats
@@ -406,9 +418,9 @@ function cellTitle(column: ColumnDef, commit: Commit, stats: CommitStats | undef
     case 'committer':
       return { title: `${commit.committerName} <${commit.committerEmail}>` }
     case 'date':
-      return { title: formatDateTime(commit.authorDate) }
+      return { title: dates.title(commit.authorDate) }
     case 'commitDate':
-      return { title: formatDateTime(commit.commitDate) }
+      return { title: dates.title(commit.commitDate) }
     case 'sha':
       return { title: commit.sha }
   }

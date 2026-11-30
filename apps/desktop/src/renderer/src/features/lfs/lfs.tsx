@@ -16,7 +16,7 @@ import { HardDrive, Lock, TriangleAlert } from 'lucide-react'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/errors'
 import { runAction } from '@/lib/run-action'
-import { formatRelativeDate } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 import { Button } from '@/components/ui/button'
 import {
   ContextMenu,
@@ -156,6 +156,7 @@ export function LfsLocksDialog() {
 }
 
 function LocksContent({ repo }: { repo: string }) {
+  const dates = useDates()
   const locks = useQuery({
     queryKey: ['repo', repo, 'lfs-locks'],
     queryFn: () => api.invoke('repo:getLfsLocks', repo),
@@ -186,7 +187,7 @@ function LocksContent({ repo }: { repo: string }) {
               </span>
               <span className="text-xs text-muted-foreground">
                 {lock.owner}
-                {lock.lockedAt ? `, ${formatRelativeDate(lock.lockedAt)}` : ''}
+                {lock.lockedAt ? `, ${dates.format(lock.lockedAt)}` : ''}
               </span>
               <Button
                 size="xs"

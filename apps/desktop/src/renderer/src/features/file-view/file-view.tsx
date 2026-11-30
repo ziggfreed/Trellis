@@ -22,7 +22,8 @@ import { ChangeBadge } from '@/components/change-badge'
 import { FilePath } from '@/components/file-path'
 import { DiffPanel } from '@/features/diff/diff-panel'
 import { cn } from '@/lib/utils'
-import { formatDateTime, formatRelativeDate, shortSha } from '@/lib/format'
+import { formatDateTime, shortSha } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 import { ageScale, groupBlameLines } from './blame-groups'
 
 /** Don't render more lines than this in the blame view. */
@@ -89,6 +90,7 @@ function BlameView(props: {
   file: FileViewState
   setFile: (patch: Partial<FileViewState>) => void
 }) {
+  const dates = useDates()
   const { repoPath, file, setFile } = props
   const [, setView] = useRepoView(repoPath)
   const at = file.revisions.at(-1)
@@ -176,7 +178,7 @@ function BlameView(props: {
                 ) : null}
                 {commit && !uncommitted && group.lines.length > 1 && (
                   <div className="truncate text-[11px] text-muted-foreground">
-                    {commit.author}, {formatRelativeDate(commit.authorTime)}
+                    {commit.author}, {dates.format(commit.authorTime)}
                   </div>
                 )}
               </div>
@@ -204,6 +206,7 @@ function BlameView(props: {
 }
 
 function FileHistoryView({ repoPath, file }: { repoPath: string; file: string }) {
+  const dates = useDates()
   const { data, error } = useFileHistory(repoPath, file)
   const [view, setView] = useRepoView(repoPath)
   const selected = view.selectedFile?.kind === 'commit' ? view.selectedFile : null
@@ -249,7 +252,7 @@ function FileHistoryView({ repoPath, file }: { repoPath: string; file: string })
                     <span className="block truncate">{entry.commit.subject}</span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {shortSha(entry.commit.sha)} · {entry.commit.authorName} ·{' '}
-                      {formatRelativeDate(entry.commit.authorDate)}
+                      {dates.format(entry.commit.authorDate)}
                       {entry.oldPath && ` · renamed from ${entry.oldPath}`}
                     </span>
                   </span>
