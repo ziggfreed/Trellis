@@ -129,11 +129,16 @@ export interface Settings {
   historyColumns: HistoryColumn[]
   /** How the history is drawn: the vertical commit graph or the horizontal timeline. */
   historyView: HistoryView
+  /** How dates are shown in lists: date and time, or relative ("3 hours ago"). */
+  dateDisplay: DateDisplay
   /** Order of the commit graph: each branch's commits together, or by date (see LogOrder). */
   historyOrder: LogOrder
   /** Show a tip card on the home screen (renderer features/tips). */
   showTips: boolean
 }
+
+/** How dates are shown in lists (Settings > General > Dates). */
+export type DateDisplay = 'absolute' | 'relative'
 
 /** The history's two views (switched in the history toolbar). */
 export type HistoryView = 'graph' | 'timeline'
@@ -733,6 +738,11 @@ export interface IpcEvents {
   /** A git command finished (for the command log panel). */
   'git:command': GitCommandEntry
   /**
+   * A write operation is taking a while (label set), or has finished (label
+   * null). See main/services/repo-queue.ts.
+   */
+  'repo:busy': { id: number; repoPath: string; label: string | null }
+  /**
    * Git needs the user to type something (username, password, passphrase,
    * or to confirm an SSH host key). Reply with 'auth:respond'.
    */
@@ -912,6 +922,7 @@ const eventMap: Record<IpcEvent, true> = {
   'repo:changed': true,
   'operation:progress': true,
   'git:command': true,
+  'repo:busy': true,
   'auth:prompt': true,
   'plugins:changed': true,
   'plugins:statusItems': true,

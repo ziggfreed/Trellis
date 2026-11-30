@@ -38,6 +38,7 @@ const INITIAL: Settings = {
   historyColumns: ['author', 'date', 'sha'],
   historyView: 'graph',
   historyOrder: 'topo',
+  dateDisplay: 'absolute',
   // Off until the saved settings load, so the tip card doesn't flash up for
   // people who turned tips off (the saved default is on).
   showTips: false,

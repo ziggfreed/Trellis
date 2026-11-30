@@ -9,7 +9,8 @@
  */
 import { memo } from 'react'
 import type { Commit } from '@shared/ipc'
-import { formatRelativeDate, shortSha } from '@/lib/format'
+import { shortSha } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 import { CommitMenu } from '@/features/repo-actions/menus'
 import { clusterByX, xOf, type Cluster, type Domain, type Viewport } from './time-scale'
 import type { TimelineModel, Track } from './tracks'
@@ -69,6 +70,7 @@ export interface TimelineCanvasProps {
 }
 
 export const TimelineCanvas = memo(function TimelineCanvas(props: TimelineCanvasProps) {
+  const dates = useDates()
   const { model, viewport, width, commitsBySha, selectedSha, headSha, matches } = props
   const height = Math.max(1, model.rows) * ROW_HEIGHT
   const x = (time: number) => xOf(time, viewport)
@@ -221,7 +223,7 @@ export const TimelineCanvas = memo(function TimelineCanvas(props: TimelineCanvas
           opacity={faded(index) ? 0.6 : 1}
           onClick={() => props.onJumpTo(last)}
         >
-          {`← Last commit ${formatRelativeDate(last)}`}
+          {`← Last commit ${dates.format(last)}`}
         </text>,
       )
     }

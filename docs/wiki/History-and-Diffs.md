@@ -57,6 +57,8 @@ Either way, a commit always appears above the commits it was built on.
 
 **Columns**: the columns button (or right-click a column heading) chooses what's shown next to the message: **Changes** (files and lines changed), **Author**, **Date**, **Committer**, **Commit date** and the **Commit** hash.
 
+**Dates** are shown as the date and time by default ("Today, 14:05", "Yesterday, 09:12", "28 Nov, 14:05"). If you prefer "3 hours ago", choose **Relative** under **Dates** in the same menu, or in **Settings → General**. Hover over a date to see the full date and time and how long ago it was, whichever style you use. The choice applies to every list with dates (file history, blame, compare, the reflog and the timeline).
+
 ## Searching and filtering
 
 **Search** (`Ctrl+F`) finds commits by message, author or hash. Matching commits are highlighted, the count shows how many there are, and the arrows jump between them.

@@ -14,7 +14,8 @@ import { GitBranchPlus, History, LocateFixed } from 'lucide-react'
 import type { ReflogEntry } from '@shared/ipc'
 import { api } from '@/lib/api'
 import { errorMessage } from '@/lib/errors'
-import { formatDateTime, formatRelativeDate, shortSha } from '@/lib/format'
+import { shortSha } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import {
@@ -70,6 +71,7 @@ export function ReflogDialog() {
 }
 
 function ReflogContent({ repo }: { repo: string }) {
+  const dates = useDates()
   const [lostOnly, setLostOnly] = useState(false)
   const { data, error, isPending } = useQuery({
     queryKey: ['repo', repo, 'reflog'],
@@ -139,9 +141,9 @@ function ReflogContent({ repo }: { repo: string }) {
                   </div>
                   <span
                     className="w-24 shrink-0 text-right text-xs text-muted-foreground"
-                    title={formatDateTime(entry.date)}
+                    title={dates.title(entry.date)}
                   >
-                    {formatRelativeDate(entry.date)}
+                    {dates.format(entry.date)}
                   </span>
                   <div
                     className={cn(

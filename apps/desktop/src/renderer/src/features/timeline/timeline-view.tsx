@@ -23,7 +23,8 @@ import { GitMerge, Locate, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import type { Commit, Ref } from '@shared/ipc'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { formatDateTime, formatRelativeDate, shortSha } from '@/lib/format'
+import { formatDateTime, shortSha } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 import { useStatus } from '@/features/repos/use-repo-data'
 import { useRepoView } from '@/features/repo-view/repo-view-store'
 import { BranchMenu } from '@/features/repo-actions/menus'
@@ -524,6 +525,7 @@ interface TrackLabelsProps {
 
 /** Branch names down the left, with ahead/behind counts and stale markers. */
 function TrackLabels(props: TrackLabelsProps) {
+  const dates = useDates()
   const { tracks, refsByName, counts, base } = props
   return (
     <div className="relative shrink-0 border-r" style={{ width: LABEL_WIDTH }}>
@@ -554,7 +556,7 @@ function TrackLabels(props: TrackLabelsProps) {
             style={{ top: track.row * ROW_HEIGHT, height: ROW_HEIGHT }}
             title={[
               track.name,
-              last && `Last commit ${formatRelativeDate(last)}`,
+              last && `Last commit ${dates.format(last)}`,
               stale && 'Stale: no commits for over a month',
               count &&
                 base &&
@@ -622,6 +624,7 @@ function TrackLabels(props: TrackLabelsProps) {
 
 /** Details of the commit (or group of commits) under the pointer. */
 function Tooltip({ hover, width }: { hover: HoverInfo; width: number }) {
+  const dates = useDates()
   const [first] = hover.commits
   if (!first) return null
   const many = hover.commits.length > 1
@@ -649,7 +652,7 @@ function Tooltip({ hover, width }: { hover: HoverInfo; width: number }) {
         <>
           <p className="line-clamp-2 font-medium">{first.subject}</p>
           <p className="mt-0.5 text-muted-foreground">
-            {first.authorName} · {formatRelativeDate(first.commitDate)} ·{' '}
+            {first.authorName} · {dates.format(first.commitDate)} ·{' '}
             <span className="font-mono">{shortSha(first.sha)}</span>
           </p>
         </>

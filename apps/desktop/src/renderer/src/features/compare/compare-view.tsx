@@ -3,6 +3,7 @@
  * like a pull request. Shows the commits, the files changed since the two
  * split, and each file's diff.
  */
+import { LoadingState } from '@/components/loading-state'
 import { ArrowLeftRight, X } from 'lucide-react'
 import type { CompareState } from '@/features/repo-view/repo-view-store'
 import { useRepoView } from '@/features/repo-view/repo-view-store'
@@ -14,12 +15,14 @@ import { ChangeBadge } from '@/components/change-badge'
 import { FilePath } from '@/components/file-path'
 import { DiffPanel } from '@/features/diff/diff-panel'
 import { cn } from '@/lib/utils'
-import { formatRelativeDate, shortSha } from '@/lib/format'
+import { shortSha } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 
 /** Show a long commit hash short, but leave branch names alone. */
 const label = (ref: string) => (/^[0-9a-f]{40}$/.test(ref) ? shortSha(ref) : ref)
 
 export function CompareView({ repoPath, compare }: { repoPath: string; compare: CompareState }) {
+  const dates = useDates()
   const [view, setView] = useRepoView(repoPath)
   const { data, error } = useComparison(repoPath, compare.base, compare.head)
   const selected = view.selectedFile?.kind === 'range' ? view.selectedFile : null
@@ -58,7 +61,9 @@ export function CompareView({ repoPath, compare }: { repoPath: string; compare: 
 
       {error ? (
         <p className="p-4 text-sm text-destructive">{error.message}</p>
-      ) : !data ? null : (
+      ) : !data ? (
+        <LoadingState label="Comparing…" />
+      ) : (
         <ResizablePanelGroup orientation="horizontal" {...layout} className="min-h-0 flex-1">
           <ResizablePanel id="list" defaultSize="35%" minSize="20%">
             <div className="h-full overflow-y-auto py-1">
@@ -143,7 +148,7 @@ export function CompareView({ repoPath, compare }: { repoPath: string; compare: 
                       </span>
                       <span className="min-w-0 flex-1 truncate">{commit.subject}</span>
                       <span className="shrink-0 text-xs text-muted-foreground">
-                        {formatRelativeDate(commit.authorDate)}
+                        {dates.format(commit.authorDate)}
                       </span>
                     </button>
                   </li>

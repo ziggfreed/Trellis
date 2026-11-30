@@ -9,6 +9,7 @@
  *
  * Opened from the right-click menu on files (commit details, Changes view).
  */
+import { LoadingState } from '@/components/loading-state'
 import { useMemo } from 'react'
 import { ArrowLeft, History, ScanText, Undo2, X } from 'lucide-react'
 import type { FileViewState } from '@/features/repo-view/repo-view-store'
@@ -21,7 +22,8 @@ import { ChangeBadge } from '@/components/change-badge'
 import { FilePath } from '@/components/file-path'
 import { DiffPanel } from '@/features/diff/diff-panel'
 import { cn } from '@/lib/utils'
-import { formatDateTime, formatRelativeDate, shortSha } from '@/lib/format'
+import { formatDateTime, shortSha } from '@/lib/format'
+import { useDates } from '@/features/settings/use-dates'
 import { ageScale, groupBlameLines } from './blame-groups'
 
 /** Don't render more lines than this in the blame view. */
@@ -88,6 +90,7 @@ function BlameView(props: {
   file: FileViewState
   setFile: (patch: Partial<FileViewState>) => void
 }) {
+  const dates = useDates()
   const { repoPath, file, setFile } = props
   const [, setView] = useRepoView(repoPath)
   const at = file.revisions.at(-1)
@@ -100,7 +103,7 @@ function BlameView(props: {
   )
 
   if (error) return <p className="p-4 text-sm text-destructive">{error.message}</p>
-  if (!data) return null
+  if (!data) return <LoadingState label="Loading blame…" />
 
   const showCommit = (sha: string) =>
     setView({ view: 'history', selectedSha: sha, seekSelected: true, selectedFile: null })
@@ -175,7 +178,7 @@ function BlameView(props: {
                 ) : null}
                 {commit && !uncommitted && group.lines.length > 1 && (
                   <div className="truncate text-[11px] text-muted-foreground">
-                    {commit.author}, {formatRelativeDate(commit.authorTime)}
+                    {commit.author}, {dates.format(commit.authorTime)}
                   </div>
                 )}
               </div>
@@ -203,13 +206,14 @@ function BlameView(props: {
 }
 
 function FileHistoryView({ repoPath, file }: { repoPath: string; file: string }) {
+  const dates = useDates()
   const { data, error } = useFileHistory(repoPath, file)
   const [view, setView] = useRepoView(repoPath)
   const selected = view.selectedFile?.kind === 'commit' ? view.selectedFile : null
   const layout = usePanelLayout('file-history-layout', ['list', 'diff'])
 
   if (error) return <p className="p-4 text-sm text-destructive">{error.message}</p>
-  if (!data) return null
+  if (!data) return <LoadingState label="Loading file history…" />
   if (data.length === 0) {
     return (
       <p className="p-6 text-center text-sm text-muted-foreground">
@@ -248,7 +252,7 @@ function FileHistoryView({ repoPath, file }: { repoPath: string; file: string })
                     <span className="block truncate">{entry.commit.subject}</span>
                     <span className="block truncate text-xs text-muted-foreground">
                       {shortSha(entry.commit.sha)} · {entry.commit.authorName} ·{' '}
-                      {formatRelativeDate(entry.commit.authorDate)}
+                      {dates.format(entry.commit.authorDate)}
                       {entry.oldPath && ` · renamed from ${entry.oldPath}`}
                     </span>
                   </span>

@@ -29,6 +29,7 @@ export const DEFAULT_SETTINGS: Settings = {
   historyColumns: ['author', 'date', 'sha'],
   historyView: 'graph',
   historyOrder: 'topo',
+  dateDisplay: 'absolute',
   showTips: true,
 }
 
