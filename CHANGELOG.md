@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-30
+
 ### Added
 
 - **Files tab**: every file in the repository as a folder tree, with changed files marked and ignored folders greyed out. Open a file to read it with syntax highlighting, see its **Blame** or **History**, jump to its changes, or open it in your editor. **Go to file** (`Ctrl/Cmd+P`) finds a file from a few letters of its name.
