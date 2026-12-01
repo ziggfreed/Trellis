@@ -56,6 +56,21 @@ export async function unstageFiles(repoPath: string, paths: string[]): Promise<v
 }
 
 /**
+ * Swap the staged and unstaged lists: unstage `unstage` (files with only
+ * staged changes) and stage `stage` (files with only unstaged changes, new
+ * files included). Unstaging goes first, so a renamed file's old path is
+ * back in place before anything is added. The caller works out the lists
+ * and leaves out files that are partly staged.
+ */
+export async function swapStaged(
+  repoPath: string,
+  files: { stage: string[]; unstage: string[] },
+): Promise<void> {
+  if (files.unstage.length) await unstageFiles(repoPath, files.unstage)
+  if (files.stage.length) await stageFiles(repoPath, files.stage)
+}
+
+/**
  * Throw away working-tree changes. Tracked files go back to their staged
  * (or committed) version; untracked files are DELETED. This can't be undone.
  */

@@ -206,3 +206,26 @@ test('arrow keys move through the files, across both lists; Shift extends the se
   ).toBeVisible()
   await app.close()
 })
+
+test('swaps the staged and unstaged files in one step, which undo reverses', async () => {
+  const { repo, app, window } = await openWithChanges()
+  repo.write('new.txt', 'new\n')
+  repo.git('add', 'a.txt', 'b.txt')
+  // c.txt partly staged: one change staged, another not.
+  repo.git('add', 'c.txt')
+  repo.write('c.txt', 'c.txt changed again\n')
+  await expect(list(window, 'Staged').getByRole('listitem')).toHaveCount(3)
+  await expect(row(window, 'Unstaged', 'new.txt')).toBeVisible()
+
+  await list(window, 'Staged').getByRole('button', { name: 'Swap staged and unstaged' }).click()
+  // a and b go to Unstaged, new.txt to Staged; c.txt stays in both.
+  await expect.poll(() => staged(repo)).toEqual(['c.txt', 'new.txt'])
+  await expect(row(window, 'Unstaged', 'a.txt')).toBeVisible()
+  await expect(row(window, 'Staged', 'new.txt')).toBeVisible()
+  await expect(window.getByText('1 partly staged file was left as it is')).toBeVisible()
+
+  // One undo puts everything back.
+  await window.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => staged(repo)).toEqual(['a.txt', 'b.txt', 'c.txt'])
+  await app.close()
+})

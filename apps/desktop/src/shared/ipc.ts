@@ -423,6 +423,11 @@ export interface IpcContract {
   // --- Staging and committing ---------------------------------------------
   'repo:stage': { args: [path: string, files: string[]]; result: void }
   'repo:unstage': { args: [path: string, files: string[]]; result: void }
+  /** Swap the staged and unstaged lists in one step (one undo). See git swapStaged. */
+  'repo:swapStaged': {
+    args: [path: string, files: { stage: string[]; unstage: string[] }]
+    result: void
+  }
   /** Throw away working-tree changes. Untracked files are deleted. */
   'repo:discard': {
     args: [path: string, files: { path: string; untracked: boolean }[]]
@@ -823,6 +828,7 @@ const channelMap: Record<IpcChannel, true> = {
   'operation:cancel': true,
   'repo:stage': true,
   'repo:unstage': true,
+  'repo:swapStaged': true,
   'repo:discard': true,
   'repo:discardAll': true,
   'repo:getFilePatch': true,

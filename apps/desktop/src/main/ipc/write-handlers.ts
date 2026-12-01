@@ -97,6 +97,18 @@ export function createWriteHandlers(commandLog: CommandLog, sendProgress: Progre
       )
     },
 
+    'repo:swapStaged': (path, files) => {
+      assertString(path, 'path')
+      if (!files || typeof files !== 'object')
+        throw new TypeError('files must be { stage, unstage }')
+      assertStringArray(files.stage, 'files.stage')
+      assertStringArray(files.unstage, 'files.unstage')
+      for (const file of [...files.stage, ...files.unstage]) assertFileInRepo(path, file)
+      return recorded(path, 'Swap staged and unstaged', 'index', () =>
+        git.swapStaged(path, { stage: files.stage, unstage: files.unstage }),
+      )
+    },
+
     'repo:discard': (path, files) => {
       assertString(path, 'path')
       if (!Array.isArray(files)) throw new TypeError('files must be an array')

@@ -6,6 +6,10 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Swap staged and unstaged**: a button on the Staged header (and a command palette entry) moves every staged file to Unstaged and every unstaged file to Staged in one step. Partly staged files stay as they are; one undo reverses the swap.
+
 ## [0.10.0] - 2026-12-01
 
 ### Added

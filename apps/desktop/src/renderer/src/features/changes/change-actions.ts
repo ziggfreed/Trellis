@@ -11,6 +11,7 @@ import type { ChangeEntry } from './group-changes'
 import type { RepoStatus } from '@shared/ipc'
 import { queryClient, repoKeys } from '@/lib/query-client'
 import { afterDiscard, afterStage, afterUnstage } from './optimistic-status'
+import { planSwap, swapChangesSomething } from './swap'
 
 /**
  * Show the expected result in the changes lists straight away (see
@@ -55,6 +56,47 @@ export async function unstageEntries(repoPath: string, entries: ChangeEntry[]) {
   await predictStatus(repoPath, (status) => afterUnstage(status, paths))
   followSelection(repoPath, paths, 'unstaged')
   await runAction(repoPath, () => api.invoke('repo:unstage', repoPath, paths), WORKING_TREE)
+}
+
+/**
+ * Swap the lists: staged-only files are unstaged, unstaged-only files are
+ * staged (see swap.ts). One step, so one undo reverses it. Partly staged
+ * files stay as they are, which the toast mentions.
+ */
+export async function swapStagedAndUnstaged(
+  repoPath: string,
+  staged: ChangeEntry[],
+  unstaged: ChangeEntry[],
+) {
+  const plan = planSwap(staged, unstaged)
+  if (!swapChangesSomething(plan)) {
+    toast.info(
+      plan.skipped.length
+        ? 'Nothing to swap: the files left have both staged and unstaged changes.'
+        : 'Nothing to swap.',
+    )
+    return
+  }
+  await predictStatus(repoPath, (status) =>
+    afterUnstage(afterStage(status, plan.stage), plan.unstage),
+  )
+  followSelection(repoPath, plan.stage, 'staged')
+  followSelection(repoPath, plan.unstage, 'unstaged')
+  const ok = await runAction(
+    repoPath,
+    async () => {
+      await api.invoke('repo:swapStaged', repoPath, { stage: plan.stage, unstage: plan.unstage })
+      return true
+    },
+    WORKING_TREE,
+  )
+  if (ok && plan.skipped.length) {
+    const n = plan.skipped.length
+    toast.info(
+      `${n === 1 ? '1 partly staged file was' : `${n} partly staged files were`} left as ${n === 1 ? 'it is' : 'they are'}`,
+      { description: 'They have both staged and unstaged changes, which can’t be swapped.' },
+    )
+  }
 }
 
 /** Discard changes after asking for confirmation (this can't be undone). */
