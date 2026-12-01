@@ -60,6 +60,8 @@ export function useKeyboardShortcuts() {
       undo: () => repo && void actions.undo(repo),
       redo: () => repo && void actions.redo(repo),
       'history.search': () => {
+        // On the home screen (no repository open), search the repositories instead.
+        if (!repo) return focusSoon('[aria-label="Search repositories"]')
         setView({ view: 'history' })
         focusSoon('[aria-label="Search commits"]')
       },

@@ -6,7 +6,7 @@
 import { useState } from 'react'
 import { ChevronRight, Plus, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { highlightParts } from './sidebar-search'
+import { HighlightedText } from '@/components/highlighted-text'
 
 export function Section(props: {
   title: string
@@ -127,17 +127,7 @@ export function Item({
       )}
       {leading}
       <span className={cn('truncate', strong && 'font-semibold')}>
-        {highlight?.length
-          ? highlightParts(label, highlight).map((part, i) =>
-              part.match ? (
-                <mark key={i} className="rounded-sm bg-brand/25 text-foreground">
-                  {part.text}
-                </mark>
-              ) : (
-                part.text
-              ),
-            )
-          : label}
+        <HighlightedText text={label} words={highlight} />
       </span>
       {trailing}
     </button>

@@ -69,3 +69,52 @@ test('lists repositories with their branch and changes, and keeps open ones up t
   await expect(row).toContainText('3 changed')
   await app.close()
 })
+
+test('searches every known repository by name or folder, and Enter opens the first', async () => {
+  const parent = tempDir()
+  for (const name of ['acme-api', 'acme-website', 'notes', 'clients/website-redesign']) {
+    mkdirSync(join(parent, name), { recursive: true })
+    execFileSync('git', ['init', '-q'], { cwd: join(parent, name) })
+  }
+  const { app, window } = await launch()
+  await stubFolderPicker(app, parent)
+  await window.getByRole('button', { name: 'Scan folder…' }).click()
+  const dialog = window.getByRole('dialog')
+  await expect(dialog).toContainText('Found 4 repositories')
+  await dialog.getByLabel('Workspace name').fill('Work')
+  await dialog.getByRole('button', { name: 'Add 4 repositories' }).click()
+  await expect(window.getByTestId('workspace-Work').getByRole('listitem')).toHaveCount(4)
+
+  // Ctrl/Cmd+F on the home screen goes to the search box.
+  await window.keyboard.press('ControlOrMeta+f')
+  const search = window.getByRole('textbox', { name: 'Search repositories' })
+  await expect(search).toBeFocused()
+
+  const results = window.getByTestId('repo-search-results')
+  await search.fill('acme')
+  await expect(results.getByRole('listitem')).toHaveCount(2)
+  await expect(window.getByTestId('workspace-Work')).toBeHidden() // results replace the sections
+  await expect(results.locator('mark').first()).toHaveText('acme')
+
+  // Every word must match, in the name or the folder path; name matches come first.
+  await search.fill('website')
+  await expect(results.getByRole('listitem')).toHaveCount(2)
+  await expect(results.getByRole('listitem').first()).toContainText('acme-website')
+  await search.fill('clients')
+  await expect(results.getByRole('listitem')).toHaveCount(1)
+  await expect(results).toContainText('website-redesign')
+
+  await search.fill('nothing-like-this')
+  await expect(window.getByTestId('repo-search-empty')).toBeVisible()
+
+  // Esc clears; Enter opens the first result in a tab.
+  await search.press('Escape')
+  await expect(window.getByTestId('workspace-Work')).toBeVisible()
+  await search.fill('web acme')
+  await search.press('Enter')
+  await expect(window.getByRole('tab', { name: 'acme-website' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  await app.close()
+})
