@@ -3,10 +3,11 @@
  * between them with buttons, multi-select and drag and drop, stashing
  * just some files, and discarding staged files.
  */
-import { existsSync, readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { cleanupTempDirs, createRepo, launch, openRepo } from './helpers'
+import { cleanupTempDirs, createRepo, launch, openRepo, tempDir } from './helpers'
 
 test.afterAll(cleanupTempDirs)
 
@@ -227,5 +228,39 @@ test('swaps the staged and unstaged files in one step, which undo reverses', asy
   // One undo puts everything back.
   await window.keyboard.press('ControlOrMeta+z')
   await expect.poll(() => staged(repo)).toEqual(['a.txt', 'b.txt', 'c.txt'])
+  await app.close()
+})
+
+// A status refresh that lands while `git add` is still running used to
+// bring back the old lists for a moment (and lose keyboard focus), which
+// happened on its own on slow Windows machines. A `git` stand-in that makes
+// `add` take 3 seconds widens that window enough to test.
+test('a staged file stays staged while git is still working', async () => {
+  test.skip(process.platform === 'win32', 'the slow git stand-in needs a POSIX shell')
+  const bin = tempDir()
+  const realGit = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  writeFileSync(
+    join(bin, 'git'),
+    `#!/bin/sh\nfor a in "$@"; do if [ "$a" = add ]; then sleep 3; break; fi; done\nexec "${realGit}" "$@"\n`,
+  )
+  chmodSync(join(bin, 'git'), 0o755)
+
+  const repo = createRepo()
+  for (const name of ['a.txt', 'b.txt']) repo.write(name, `${name}\n`)
+  repo.commit('two files')
+  for (const name of ['a.txt', 'b.txt']) repo.write(name, `${name} changed\n`)
+  const { app, window } = await launch(undefined, { PATH: `${bin}:${process.env.PATH}` })
+  await openRepo(app, window, repo.path)
+  await window.getByRole('tab', { name: /Changes/ }).click()
+  await expect(list(window, 'Unstaged').getByRole('listitem')).toHaveCount(2)
+
+  await row(window, 'Unstaged', 'a.txt').getByRole('button', { name: 'Stage', exact: true }).click()
+  await expect(row(window, 'Staged', 'a.txt')).toBeVisible()
+  repo.write('other.txt', 'x') // makes the watcher refresh the status mid-stage
+  // For the rest of the slow `git add`, a.txt must never jump back.
+  for (let i = 0; i < 25; i++) {
+    expect(await list(window, 'Staged').getByRole('listitem').count()).toBe(1)
+    await window.waitForTimeout(100)
+  }
   await app.close()
 })

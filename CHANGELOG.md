@@ -10,6 +10,11 @@ All notable changes to Trellis are listed here. The format follows
 
 - **Swap staged and unstaged**: a button on the Staged header (and a command palette entry) moves every staged file to Unstaged and every unstaged file to Staged in one step. Partly staged files stay as they are; one undo reverses the swap.
 
+### Fixed
+
+- A file you just staged (or unstaged or discarded) could briefly jump back to its old list if the status refreshed while git was still working, which also lost keyboard focus in the list. It happened mostly on slower Windows machines.
+- The history no longer logs a stream of `Error occurred in handler for 'repo:getLog': Log reader was closed` errors (and could no longer show that error in the list) when it reloads several times in quick succession, for example after an action and a file change together. The previous history reader now finishes the requests it already has before it stops.
+
 ## [0.10.0] - 2026-12-01
 
 ### Added

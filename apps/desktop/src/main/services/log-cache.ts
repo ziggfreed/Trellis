@@ -5,6 +5,8 @@
  * A request for the first page (skip = 0) always starts a fresh reader:
  * that's what the UI asks for when history may have changed (after a
  * commit, fetch, checkout, or when the branch filter or order changes).
+ * The reader it replaces is retired, not disposed: requests still waiting
+ * on it get their answer (which the UI then ignores) rather than an error.
  */
 import { LogReader, type LogOrder, type LogPageResult, type LogScope } from '@trellis/git'
 
@@ -19,7 +21,8 @@ export function getLogPage(
 ): Promise<LogPageResult> {
   let reader = readers.get(repoPath)
   if (!reader || skip === 0 || reader.scope !== scope || reader.order !== order) {
-    reader?.dispose()
+    // The old reader finishes the requests it already has, then stops.
+    reader?.retire()
     reader = new LogReader(repoPath, scope, order)
     readers.set(repoPath, reader)
   }

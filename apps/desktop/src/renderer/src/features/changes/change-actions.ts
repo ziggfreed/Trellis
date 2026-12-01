@@ -10,14 +10,16 @@ import { useRepoViewStore } from '@/features/repo-view/repo-view-store'
 import type { ChangeEntry } from './group-changes'
 import type { RepoStatus } from '@shared/ipc'
 import { queryClient, repoKeys } from '@/lib/query-client'
+import { trackWrite } from '@/lib/pending-writes'
 import { afterDiscard, afterStage, afterUnstage } from './optimistic-status'
 import { planSwap, swapChangesSomething } from './swap'
 
 /**
  * Show the expected result in the changes lists straight away (see
  * optimistic-status.ts). Git's real status replaces it when the action
- * finishes; a status refresh already under way is cancelled so it can't
- * briefly bring back the old lists.
+ * finishes. A status refresh already under way is cancelled, and the
+ * action itself is tracked (trackWrite) so refreshes started while it runs
+ * wait for it: either could otherwise briefly bring back the old lists.
  */
 async function predictStatus(repoPath: string, next: (status: RepoStatus) => RepoStatus) {
   const key = repoKeys.status(repoPath)
@@ -46,7 +48,10 @@ export async function stageEntries(repoPath: string, entries: ChangeEntry[]) {
   if (!paths.length) return
   await predictStatus(repoPath, (status) => afterStage(status, paths))
   followSelection(repoPath, paths, 'staged')
-  await runAction(repoPath, () => api.invoke('repo:stage', repoPath, paths), WORKING_TREE)
+  await trackWrite(
+    repoPath,
+    runAction(repoPath, () => api.invoke('repo:stage', repoPath, paths), WORKING_TREE),
+  )
 }
 
 export async function unstageEntries(repoPath: string, entries: ChangeEntry[]) {
@@ -55,7 +60,10 @@ export async function unstageEntries(repoPath: string, entries: ChangeEntry[]) {
   if (!paths.length) return
   await predictStatus(repoPath, (status) => afterUnstage(status, paths))
   followSelection(repoPath, paths, 'unstaged')
-  await runAction(repoPath, () => api.invoke('repo:unstage', repoPath, paths), WORKING_TREE)
+  await trackWrite(
+    repoPath,
+    runAction(repoPath, () => api.invoke('repo:unstage', repoPath, paths), WORKING_TREE),
+  )
 }
 
 /**
@@ -82,13 +90,16 @@ export async function swapStagedAndUnstaged(
   )
   followSelection(repoPath, plan.stage, 'staged')
   followSelection(repoPath, plan.unstage, 'unstaged')
-  const ok = await runAction(
+  const ok = await trackWrite(
     repoPath,
-    async () => {
-      await api.invoke('repo:swapStaged', repoPath, { stage: plan.stage, unstage: plan.unstage })
-      return true
-    },
-    WORKING_TREE,
+    runAction(
+      repoPath,
+      async () => {
+        await api.invoke('repo:swapStaged', repoPath, { stage: plan.stage, unstage: plan.unstage })
+        return true
+      },
+      WORKING_TREE,
+    ),
   )
   if (ok && plan.skipped.length) {
     const n = plan.skipped.length
@@ -117,7 +128,10 @@ export async function discardEntries(repoPath: string, entries: ChangeEntry[]) {
   if (!ok) return
   const files = entries.map((e) => ({ path: e.path, untracked: e.change === 'untracked' }))
   await predictStatus(repoPath, (status) => afterDiscard(status, files))
-  await runAction(repoPath, () => api.invoke('repo:discard', repoPath, files), WORKING_TREE)
+  await trackWrite(
+    repoPath,
+    runAction(repoPath, () => api.invoke('repo:discard', repoPath, files), WORKING_TREE),
+  )
 }
 
 /** Every path git needs for these entries (a rename has an old path too). */
@@ -144,10 +158,13 @@ export async function discardStagedEntries(repoPath: string, entries: ChangeEntr
     destructive: true,
   })
   if (!ok) return
-  await runAction(
+  await trackWrite(
     repoPath,
-    () => api.invoke('repo:discardAll', repoPath, allPaths(entries)),
-    WORKING_TREE,
+    runAction(
+      repoPath,
+      () => api.invoke('repo:discardAll', repoPath, allPaths(entries)),
+      WORKING_TREE,
+    ),
   )
 }
 

@@ -49,6 +49,10 @@ export class LogReader {
   private waiters: Waiter[] = []
   /** Number of commits the furthest page request needs. */
   private wanted = 0
+  /** Page requests not answered yet. */
+  private active = 0
+  /** Replaced by a newer reader: stop once `active` reaches 0 (see retire). */
+  private retired = false
   private readonly started: Promise<void>
 
   constructor(
@@ -69,13 +73,30 @@ export class LogReader {
     // Ask for one extra commit so we know whether another page exists.
     const needed = skip + limit + 1
     this.wanted = Math.max(this.wanted, needed)
-    this.resumeIfNeeded()
-    await this.started
-    await this.waitFor(needed)
-    return {
-      commits: this.commits.slice(skip, skip + limit),
-      hasMore: this.commits.length > skip + limit,
+    this.active++
+    try {
+      this.resumeIfNeeded()
+      await this.started
+      await this.waitFor(needed)
+      return {
+        commits: this.commits.slice(skip, skip + limit),
+        hasMore: this.commits.length > skip + limit,
+      }
+    } finally {
+      this.active--
+      if (this.retired && this.active === 0) this.dispose()
     }
+  }
+
+  /**
+   * Stop once the page requests already waiting have their answers. Used
+   * when a newer reader replaces this one (history reloaded): disposing
+   * straight away would fail those requests ("Log reader was closed"), and
+   * a burst of reloads logged a wall of such errors.
+   */
+  retire(): void {
+    this.retired = true
+    if (this.active === 0) this.dispose()
   }
 
   /** Stop git. Pending page requests fail with an error. */
