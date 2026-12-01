@@ -6,6 +6,9 @@
  *
  * - Click a file to see its diff (and stage single hunks or lines there).
  * - Ctrl/Cmd+click and Shift+click select several files (file-selection.ts).
+ * - ↑/↓ move through the files (showing each diff), Shift+↑/↓ extend the
+ *   selection, Home/End jump to the ends; ↓ from the last staged file goes
+ *   on into Unstaged, and ↑ from the first unstaged file back up.
  * - Each list's header has buttons for the whole list, or for the selected
  *   files when several are selected: stage/unstage, stash, discard.
  * - Hover a file for buttons; double-click it to move it to the other list.
@@ -45,6 +48,8 @@ import {
   selectedIn,
   type FileSelection,
   type ListArea,
+  keySelection,
+  type KeyStep,
 } from './file-selection'
 
 /** The diff to show for a change entry. */
@@ -89,8 +94,50 @@ export function ChangesList({ repoPath }: { repoPath: string }) {
     onFocus: (entry: ChangeEntry) => setView({ selectedFile: targetFor(entry) }),
   }
 
+  /** The files of each list, top to bottom (Staged is above Unstaged). */
+  const lists: Record<ListArea, ChangeEntry[]> = {
+    staged: groups.staged,
+    unstaged: groups.unstaged,
+  }
+  const STEPS: Record<string, KeyStep> = { ArrowDown: 1, ArrowUp: -1, Home: 'first', End: 'last' }
+
+  /** Arrow keys on a file: move to the next/previous one (see keySelection). */
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = STEPS[event.key]
+    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-change-row]')
+    if (step === undefined || !row) return
+    const area = row.dataset.changeRow as ListArea
+    const paths = (a: ListArea) => lists[a].map((e) => e.path)
+    let targetArea = area
+    let target = keySelection(
+      selection,
+      area,
+      paths(area),
+      row.dataset.path ?? null,
+      step,
+      event.shiftKey,
+    )
+    // Off the end of a list: carry on into the other one (not while
+    // extending a selection, which stays within one list).
+    const crossing = (area === 'staged' && step === 1) || (area === 'unstaged' && step === -1)
+    if (!target && crossing && !event.shiftKey) {
+      targetArea = other(area)
+      target = keySelection(NO_SELECTION, targetArea, paths(targetArea), null, step, false)
+    }
+    event.preventDefault()
+    if (!target) return
+    setSelection(target.selection)
+    const entry = lists[targetArea].find((e) => e.path === target.path)
+    if (entry) setView({ selectedFile: targetFor(entry) })
+    event.currentTarget
+      .querySelector<HTMLElement>(
+        `[data-change-row="${targetArea}"][data-path="${CSS.escape(target.path)}"]`,
+      )
+      ?.focus()
+  }
+
   return (
-    <div className="h-full" data-testid="changes-list">
+    <div className="h-full" data-testid="changes-list" onKeyDown={onKeyDown}>
       <ResizablePanelGroup orientation="vertical" {...layout}>
         <ResizablePanel id="staged" defaultSize="40%" minSize="15%">
           <FileListPane
@@ -263,6 +310,7 @@ function FileListPane(props: PaneProps) {
                   key={entry.path}
                   repoPath={repoPath}
                   entry={entry}
+                  navArea={area}
                   selected={selection.area === area && selection.paths.has(entry.path)}
                   focused={props.isFocused(entry)}
                   onClick={(event) => {
@@ -362,6 +410,8 @@ function ConflictsSection(props: PaneProps & { conflicts: ChangeEntry[] }) {
 function Row(props: {
   repoPath: string
   entry: ChangeEntry
+  /** The list this row is in, for arrow-key moves (not set for conflicts). */
+  navArea?: ListArea
   /** Part of the multi-selection. */
   selected: boolean
   /** The file whose diff is shown. */
@@ -387,6 +437,8 @@ function Row(props: {
         <button
           type="button"
           aria-pressed={props.onDragStart ? props.selected : undefined}
+          data-change-row={props.navArea}
+          data-path={props.entry.path}
           onClick={props.onClick}
           onDoubleClick={props.onDoubleClick}
           // Stop Shift+click from selecting text across rows.

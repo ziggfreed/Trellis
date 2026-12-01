@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { NO_SELECTION, clickSelection, filesForRow, selectedIn } from './file-selection'
+import {
+  NO_SELECTION,
+  clickSelection,
+  filesForRow,
+  keySelection,
+  selectedIn,
+  type FileSelection,
+} from './file-selection'
 
 const files = ['a', 'b', 'c', 'd']
 const plain = { toggle: false, range: false }
@@ -41,5 +48,44 @@ describe('file selection', () => {
     expect(selectedIn(s, 'unstaged', ['b', 'c'])).toEqual(['b'])
     expect(filesForRow(s, 'unstaged', 'a', files)).toEqual(['a', 'b'])
     expect(filesForRow(s, 'unstaged', 'd', files)).toEqual(['d'])
+  })
+})
+
+describe('keySelection', () => {
+  const files = ['a', 'b', 'c', 'd']
+  const one = (path: string): FileSelection => ({
+    area: 'unstaged',
+    paths: new Set([path]),
+    anchor: path,
+  })
+  const paths = (result: ReturnType<typeof keySelection>) =>
+    result ? [...result.selection.paths] : null
+
+  it('moves up and down, and to the first or last file', () => {
+    expect(keySelection(one('b'), 'unstaged', files, 'b', 1, false)?.path).toBe('c')
+    expect(keySelection(one('b'), 'unstaged', files, 'b', -1, false)?.path).toBe('a')
+    expect(keySelection(one('b'), 'unstaged', files, 'b', 'last', false)?.path).toBe('d')
+    expect(paths(keySelection(one('b'), 'unstaged', files, 'b', 'first', false))).toEqual(['a'])
+  })
+
+  it('starts at the top or bottom when nothing has focus', () => {
+    expect(keySelection(NO_SELECTION, 'staged', files, null, 1, false)?.path).toBe('a')
+    expect(keySelection(NO_SELECTION, 'staged', files, null, -1, false)?.path).toBe('d')
+  })
+
+  it('returns null at the edges, so the caller can move into the other list', () => {
+    expect(keySelection(one('d'), 'unstaged', files, 'd', 1, false)).toBeNull()
+    expect(keySelection(one('a'), 'unstaged', files, 'a', -1, false)).toBeNull()
+    expect(keySelection(NO_SELECTION, 'unstaged', [], null, 1, false)).toBeNull()
+  })
+
+  it('extends from the anchor with Shift, either way', () => {
+    const down = keySelection(one('b'), 'unstaged', files, 'b', 1, true)!
+    expect([...down.selection.paths]).toEqual(['b', 'c'])
+    const further = keySelection(down.selection, 'unstaged', files, 'c', 1, true)!
+    expect([...further.selection.paths]).toEqual(['b', 'c', 'd'])
+    const back = keySelection(further.selection, 'unstaged', files, 'd', 'first', true)!
+    expect([...back.selection.paths]).toEqual(['a', 'b'])
+    expect(back.selection.anchor).toBe('b')
   })
 })

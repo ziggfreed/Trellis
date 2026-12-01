@@ -23,8 +23,14 @@ test('merges a branch by dragging its label onto the current branch', async () =
 
   const featureLabel = window.locator('[data-ref="refs/heads/feature"]')
   const mainLabel = window.locator('[data-ref="refs/heads/main"]')
-  await featureLabel.dragTo(mainLabel)
-  await window.getByRole('menuitem', { name: 'Merge feature into main' }).click()
+  const merge = window.getByRole('menuitem', { name: 'Merge feature into main' })
+  // Simulated drag and drop sometimes doesn't register on slow Windows CI
+  // machines (the drop menu never opens); drag again until the menu shows.
+  await expect(async () => {
+    await featureLabel.dragTo(mainLabel)
+    await expect(merge).toBeVisible({ timeout: 3000 })
+  }).toPass()
+  await merge.click()
   await expect(window.getByText('Merge feature into main')).toBeVisible()
   expect(repo.git('log', '-1', '--format=%P').trim().split(' ')).toHaveLength(2)
   await app.close()

@@ -4,6 +4,8 @@
  * - Click: select just that file.
  * - Ctrl/Cmd+click: add or remove a file.
  * - Shift+click: select everything between the last clicked file and this one.
+ * - ↑/↓ (and Home/End): move to the previous/next file; with Shift, extend
+ *   the selection the same way Shift+click does (see `keySelection`).
  *
  * A selection belongs to one list (Staged or Unstaged); clicking in the other
  * list starts a new one. The selected files are what the list's buttons,
@@ -66,4 +68,49 @@ export function filesForRow(
 ): string[] {
   const selected = selectedIn(selection, area, ordered)
   return selected.includes(path) ? selected : [path]
+}
+
+/** Where an arrow key moves: one file up or down, or to the first or last. */
+export type KeyStep = 1 | -1 | 'first' | 'last'
+
+/**
+ * The selection after a key press in `area` (files `ordered`), moving from
+ * the file `from` (the one with focus, or null). Without `extend` the new
+ * file is selected on its own; with it (Shift), everything from the anchor
+ * to the new file is. Returns null when the move would leave the list (the
+ * caller then carries on into the other list).
+ */
+export function keySelection(
+  current: FileSelection,
+  area: ListArea,
+  ordered: string[],
+  from: string | null,
+  step: KeyStep,
+  extend: boolean,
+): { selection: FileSelection; path: string } | null {
+  if (ordered.length === 0) return null
+  const index = from === null ? -1 : ordered.indexOf(from)
+  const target =
+    step === 'first'
+      ? 0
+      : step === 'last'
+        ? ordered.length - 1
+        : index === -1
+          ? step === 1
+            ? 0
+            : ordered.length - 1
+          : index + step
+  if (target < 0 || target >= ordered.length) return null
+  const path = ordered[target]!
+  if (extend) {
+    // The range starts at the anchor (or the file we're moving from).
+    const anchor =
+      current.area === area && current.anchor && ordered.includes(current.anchor)
+        ? current.anchor
+        : (from ?? path)
+    const a = ordered.indexOf(anchor)
+    const [start, end] = a < target ? [a, target] : [target, a]
+    return { selection: { area, paths: new Set(ordered.slice(start, end + 1)), anchor }, path }
+  }
+  return { selection: { area, paths: new Set([path]), anchor: path }, path }
 }

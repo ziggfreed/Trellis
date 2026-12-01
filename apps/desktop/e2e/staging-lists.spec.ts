@@ -165,3 +165,44 @@ test('lists tracked changes, then new files, each by folder and name', async () 
   expect(expected.map(position)).toEqual([0, 1, 2, 3, 4])
   await app.close()
 })
+
+test('arrow keys move through the files, across both lists; Shift extends the selection', async () => {
+  const { app, window } = await openWithChanges()
+  await row(window, 'Unstaged', 'a.txt').getByRole('button', { name: 'Stage' }).click()
+  await expect(row(window, 'Staged', 'a.txt')).toBeVisible()
+  const diff = window.getByTestId('patch-view')
+  const fileButton = (name: 'Staged' | 'Unstaged', file: string) =>
+    row(window, name, file).getByRole('button', { name: new RegExp(file.replace('.', '\\.')) })
+
+  // Start on the staged file; ↓ goes on into the Unstaged list. Checked by
+  // what you see (the selected row and its diff), not keyboard focus, which
+  // depends on the window having focus on the CI machine. If focus didn't
+  // follow, the next key press wouldn't move the selection.
+  const selected = (name: 'Staged' | 'Unstaged', file: string) =>
+    expect(row(window, name, file)).toHaveAttribute('data-selected', 'true')
+  await fileButton('Staged', 'a.txt').click()
+  await expect(diff).toContainText('a.txt changed')
+  await window.keyboard.press('ArrowDown')
+  await selected('Unstaged', 'b.txt')
+  await expect(diff).toContainText('b.txt changed')
+  await window.keyboard.press('ArrowDown')
+  await selected('Unstaged', 'c.txt')
+  await expect(diff).toContainText('c.txt changed')
+
+  // ↑ twice comes back up into Staged.
+  await window.keyboard.press('ArrowUp')
+  await selected('Unstaged', 'b.txt')
+  await window.keyboard.press('ArrowUp')
+  await selected('Staged', 'a.txt')
+  await expect(diff).toContainText('a.txt changed')
+
+  // Shift+↓ selects a range within one list.
+  await fileButton('Unstaged', 'b.txt').click()
+  await window.keyboard.press('Shift+ArrowDown')
+  await expect(row(window, 'Unstaged', 'b.txt')).toHaveAttribute('data-selected', 'true')
+  await expect(row(window, 'Unstaged', 'c.txt')).toHaveAttribute('data-selected', 'true')
+  await expect(
+    list(window, 'Unstaged').getByRole('button', { name: 'Stash selected' }),
+  ).toBeVisible()
+  await app.close()
+})
