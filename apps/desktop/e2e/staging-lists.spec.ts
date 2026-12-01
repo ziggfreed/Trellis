@@ -174,21 +174,27 @@ test('arrow keys move through the files, across both lists; Shift extends the se
   const fileButton = (name: 'Staged' | 'Unstaged', file: string) =>
     row(window, name, file).getByRole('button', { name: new RegExp(file.replace('.', '\\.')) })
 
-  // Start on the staged file; ↓ goes on into the Unstaged list.
+  // Start on the staged file; ↓ goes on into the Unstaged list. Checked by
+  // what you see (the selected row and its diff), not keyboard focus, which
+  // depends on the window having focus on the CI machine. If focus didn't
+  // follow, the next key press wouldn't move the selection.
+  const selected = (name: 'Staged' | 'Unstaged', file: string) =>
+    expect(row(window, name, file)).toHaveAttribute('data-selected', 'true')
   await fileButton('Staged', 'a.txt').click()
   await expect(diff).toContainText('a.txt changed')
   await window.keyboard.press('ArrowDown')
-  await expect(fileButton('Unstaged', 'b.txt')).toBeFocused()
+  await selected('Unstaged', 'b.txt')
   await expect(diff).toContainText('b.txt changed')
   await window.keyboard.press('ArrowDown')
-  await expect(fileButton('Unstaged', 'c.txt')).toBeFocused()
-  await expect(row(window, 'Unstaged', 'c.txt')).toHaveAttribute('data-selected', 'true')
+  await selected('Unstaged', 'c.txt')
   await expect(diff).toContainText('c.txt changed')
 
   // ↑ twice comes back up into Staged.
   await window.keyboard.press('ArrowUp')
+  await selected('Unstaged', 'b.txt')
   await window.keyboard.press('ArrowUp')
-  await expect(fileButton('Staged', 'a.txt')).toBeFocused()
+  await selected('Staged', 'a.txt')
+  await expect(diff).toContainText('a.txt changed')
 
   // Shift+↓ selects a range within one list.
   await fileButton('Unstaged', 'b.txt').click()
