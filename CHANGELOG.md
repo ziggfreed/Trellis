@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-01
+
 ### Added
 
 - **Keyboard navigation in the Changes view**: `↑`/`↓` move through the staged and unstaged files (showing each diff, and crossing from one list to the other), `Shift`+`↑`/`↓` extends the selection, and `Home`/`End` jump to the ends.
