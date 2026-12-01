@@ -16,6 +16,7 @@ Drag tabs to reorder them. To jump to a tab by name, use **Switch to repository�
 
 The home screen (the Trellis logo at the top left) lists your repositories with their current branch, how far ahead and behind they are, and how many files have changed. **Fetch all** fetches every one of them.
 
+- **Search**: type in the box under the buttons (or press `Ctrl+F` on the home screen) to find a repository by name or folder among your favourites, workspaces, recent and open repositories. Every word must match, in any order. `Enter` opens the first result; `Esc` clears the search. Repositories you've never opened aren't listed until you add them, for example with **Scan folder…**.
 - **Favourites**: hover over a repository and click the star to keep it at the top.
 - **Scan folder…** finds every repository inside a folder and adds them all.
 

@@ -6,6 +6,10 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Search on the home screen**: find a repository by name or folder among your favourites, workspaces, recent and open repositories. `Ctrl/Cmd+F` on the home screen jumps to the box, and `Enter` opens the first result.
+
 ## [0.9.0] - 2026-12-01
 
 ### Added

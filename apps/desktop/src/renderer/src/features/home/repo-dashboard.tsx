@@ -2,7 +2,8 @@
  * A table of repositories with their live status (branch, commits to push
  * or pull, uncommitted changes), used on the home screen for favourites,
  * each workspace, and recent repositories. Each row has a star to add or
- * remove the repository from Favourites.
+ * remove the repository from Favourites. Also shows the home screen's
+ * search results.
  */
 import { useQueries } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, FolderGit2, Star, X } from 'lucide-react'
@@ -11,6 +12,7 @@ import type { RepoTab } from '@shared/ipc'
 import { api } from '@/lib/api'
 import { repoKeys } from '@/lib/query-client'
 import { Button } from '@/components/ui/button'
+import { HighlightedText } from '@/components/highlighted-text'
 import { openRepoAtPath } from '@/features/repos/use-repos'
 import { isFavourite, toggleFavourite } from '@/features/repos/favourites'
 import { useSettingsStore } from '@/features/settings/settings-store'
@@ -31,6 +33,8 @@ interface RepoDashboardProps {
   onRemove?: (repo: RepoTab) => void
   removeLabel?: string
   testId?: string
+  /** Search words to highlight in names and paths (home screen search). */
+  highlight?: readonly string[]
 }
 
 export function RepoDashboard(props: RepoDashboardProps) {
@@ -78,9 +82,11 @@ export function RepoDashboard(props: RepoDashboardProps) {
                 >
                   <FolderGit2 className="size-4 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{repo.name}</span>
+                    <span className="block truncate text-sm font-medium">
+                      <HighlightedText text={repo.name} words={props.highlight} />
+                    </span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {repo.path}
+                      <HighlightedText text={repo.path} words={props.highlight} />
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-3 text-xs text-muted-foreground">
