@@ -10,6 +10,12 @@
 # required checks in the "Branch cleanliness" ruleset, with "require
 # branches to be up to date" on, so whatever reaches main has passed them on
 # its final code. The Release workflow relies on that and doesn't test again.
+#
+# Release pull requests (release/vX.Y.Z from the "New release" workflow) only
+# bump the version and move the changelog notes, on top of a main that has
+# already passed. The "changes" job spots them, and the checks and test jobs
+# then skip their steps and pass straight away. If a release branch changes
+# anything else, everything runs as usual.
 name: CI
 
 on:
@@ -22,22 +28,62 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: read # list a pull request's changed files
 
 jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      # 'true' unless this is a release pull request touching only the
+      # version and changelog.
+      full: ${{ steps.files.outputs.full }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          full=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && [[ "$HEAD_REF" == release/* ]]; then
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename')
+            echo "Changed files:"; echo "$files"
+            others=$(echo "$files" | grep -vxE 'apps/desktop/package\.json|CHANGELOG\.md' || true)
+            if [ -n "$files" ] && [ -z "$others" ]; then full=false; fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
+          if [ "$full" = false ]; then
+            echo "Release pull request with only version and changelog changes: skipping lint and tests (main already passed them)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # The jobs below skip their steps rather than the whole job when there's
+  # nothing to check: a skipped matrix job reports under its unexpanded name
+  # ("Test (${{ matrix.os }})"), which wouldn't satisfy the required checks.
   checks:
     name: Lint & typecheck
+    needs: changes
     runs-on: ubuntu-latest
+    env:
+      FULL: ${{ needs.changes.outputs.full }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - if: env.FULL == 'true'
+        uses: actions/checkout@v4
+      - if: env.FULL == 'true'
+        uses: pnpm/action-setup@v4
+      - if: env.FULL == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm typecheck
+      - if: env.FULL == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: env.FULL == 'true'
+        run: pnpm lint
+      - if: env.FULL == 'true'
+        run: pnpm format:check
+      - if: env.FULL == 'true'
+        run: pnpm typecheck
 
   test:
     name: Test (${{ matrix.os }})
@@ -45,22 +91,30 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+    needs: changes
     runs-on: ${{ matrix.os }}
+    env:
+      FULL: ${{ needs.changes.outputs.full }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - if: env.FULL == 'true'
+        uses: actions/checkout@v4
+      - if: env.FULL == 'true'
+        uses: pnpm/action-setup@v4
+      - if: env.FULL == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - if: env.FULL == 'true'
+        run: pnpm install --frozen-lockfile
       - name: Unit tests
+        if: env.FULL == 'true'
         run: pnpm test
       - name: End-to-end tests (Linux, virtual display)
-        if: runner.os == 'Linux'
+        if: env.FULL == 'true' && runner.os == 'Linux'
         run: xvfb-run -a pnpm test:e2e
       - name: End-to-end tests
-        if: runner.os != 'Linux'
+        if: env.FULL == 'true' && runner.os != 'Linux'
         run: pnpm test:e2e
       - name: Show page snapshots of failed tests
         # Playwright saves what was on screen when a test failed. Printing it
