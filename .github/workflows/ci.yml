@@ -6,7 +6,10 @@
 #
 # There's no run on push to main: main only changes through pull requests,
 # and a pull request's run already tests the branch merged into main, so a
-# second run after merging would repeat it.
+# second run after merging would repeat it. The checks and test jobs are
+# required checks in the "Branch cleanliness" ruleset, with "require
+# branches to be up to date" on, so whatever reaches main has passed them on
+# its final code. The Release workflow relies on that and doesn't test again.
 name: CI
 
 on:
