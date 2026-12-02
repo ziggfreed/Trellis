@@ -309,6 +309,8 @@ export interface GitCommandEntry {
   durationMs: number
   /** True for commands that only read (status, log...), hidden by default. */
   readOnly: boolean
+  /** Why it failed (git's error message), for failed commands only. */
+  error?: string
 }
 
 /** What to check out. */
@@ -330,6 +332,12 @@ export interface PushRequest {
 
 export interface IpcContract {
   'app:getInfo': { args: []; result: AppInfo }
+  /** Record an error from the UI in the log file (main/services/app-log.ts). */
+  'app:logError': { args: [message: string]; result: void }
+  /** Versions and the end of the log file, for a bug report ("Copy diagnostics"). */
+  'app:getDiagnostics': { args: []; result: string }
+  /** Open the folder holding the log file in the file manager. */
+  'app:openLogFolder': { args: []; result: void }
   /**
    * The author name/email commits will use: in a repository, or the global
    * git config when `repo` is null.
@@ -794,6 +802,9 @@ export interface TrellisBridge {
  */
 const channelMap: Record<IpcChannel, true> = {
   'app:getInfo': true,
+  'app:logError': true,
+  'app:getDiagnostics': true,
+  'app:openLogFolder': true,
   'git:checkInstallation': true,
   'update:getStatus': true,
   'update:check': true,

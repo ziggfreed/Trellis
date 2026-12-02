@@ -38,6 +38,7 @@ import { AuthPrompt } from '@/features/auth/auth-prompt'
 import { CommandPalette } from '@/features/command-palette/command-palette'
 import { QuickOpen } from '@/features/files/quick-open'
 import { useUnsavedDraftsGuard } from '@/features/files/drafts'
+import { useErrorReporting } from '@/features/diagnostics/diagnostics'
 import { RebaseDialog } from '@/features/rebase/rebase-dialog'
 import { DropMenu } from '@/features/drag-drop/drop-menu'
 import { SettingsDialog } from '@/features/settings/settings-dialog'
@@ -84,6 +85,7 @@ function MainLayout({ gitVersion }: { gitVersion: string }) {
   useRepoSync()
   useBusyNotices()
   useUnsavedDraftsGuard()
+  useErrorReporting()
   usePluginSync()
   useUpdateSync()
   const connectCommandLog = useCommandLogStore((s) => s.connect)

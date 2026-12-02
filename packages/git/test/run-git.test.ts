@@ -49,6 +49,20 @@ describe('runGit', () => {
     expect(seen).toEqual([['status']])
   })
 
+  it('tells listeners why a command failed, but not when a non-zero exit code was expected', async () => {
+    repo = await createTempRepo()
+    const events: { exitCode: number | null; error?: string }[] = []
+    const off = onGitCommand((e) => events.push({ exitCode: e.exitCode, error: e.error }))
+    await runGit(['switch', 'no-such-branch'], { cwd: repo.path }).catch(() => {})
+    await runGit(['config', '--get', 'no.such.key'], { cwd: repo.path, okExitCodes: [0, 1] })
+    await runGit(['status'], { cwd: repo.path })
+    off()
+    expect(events[0]?.exitCode).not.toBe(0)
+    expect(events[0]?.error).toMatch(/no-such-branch/)
+    expect(events[1]).toEqual({ exitCode: 1, error: undefined }) // expected "no"
+    expect(events[2]).toEqual({ exitCode: 0, error: undefined })
+  })
+
   it('finishes when git exits even if a background process keeps its output open', async () => {
     repo = await createTempRepo()
     // A shell alias that leaves `sleep` running in the background, holding
