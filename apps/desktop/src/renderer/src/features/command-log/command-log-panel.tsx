@@ -79,7 +79,7 @@ export function CommandLogPanel() {
               title={`${entry.cwd}\nClick to copy`}
               onClick={() => void copyToClipboard(command, 'command')}
               className={cn(
-                'flex w-full items-baseline gap-3 px-3 py-0.5 text-left hover:bg-accent',
+                'flex w-full flex-wrap items-baseline gap-x-3 px-3 py-0.5 text-left hover:bg-accent',
                 entry.readOnly && 'text-muted-foreground',
               )}
             >
@@ -99,6 +99,15 @@ export function CommandLogPanel() {
               >
                 {entry.exitCode === null ? 'stopped' : failed ? `exit ${entry.exitCode}` : 'ok'}
               </span>
+              {entry.error && (
+                // git's own explanation, so a failure can be understood here.
+                <span
+                  className="basis-full pl-[11.5rem] break-words whitespace-pre-wrap text-destructive"
+                  data-testid="command-error"
+                >
+                  {entry.error}
+                </span>
+              )}
             </button>
           )
         })}

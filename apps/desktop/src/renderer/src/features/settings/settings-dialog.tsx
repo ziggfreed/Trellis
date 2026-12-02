@@ -3,6 +3,8 @@
  * in four tabs: General, Keyboard shortcuts, AI and Plugins.
  * Each control saves immediately; there's no OK button to forget.
  */
+import { Button } from '@/components/ui/button'
+import { copyDiagnostics, openLogFolder } from '@/features/diagnostics/diagnostics'
 import { DATE_OPTIONS } from '@/features/history/columns-menu'
 import { create } from 'zustand'
 import type { Settings } from '@shared/ipc'
@@ -175,6 +177,23 @@ export function SettingsDialog() {
             </Field>
             <Field id="setting-updates" label="Updates">
               <UpdateSettings />
+            </Field>
+            <Field id="setting-diagnostics" label="Diagnostics">
+              <div className="space-y-2">
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => void copyDiagnostics()}>
+                    Copy diagnostics
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => void openLogFolder()}>
+                    Open log folder
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  When something goes wrong, paste the diagnostics into your bug report: they
+                  include the versions of Trellis, git and your system, and recent entries from
+                  Trellis’s log (failed git commands and errors, with repository folder paths).
+                </p>
+              </div>
             </Field>
           </div>
         )}

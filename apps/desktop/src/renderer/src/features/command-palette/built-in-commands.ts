@@ -2,6 +2,7 @@
  * Trellis's own commands for the command palette. Most call the same
  * functions as the menus and toolbar (features/repo-actions/actions.ts).
  */
+import { copyDiagnostics, openLogFolder } from '@/features/diagnostics/diagnostics'
 import { openQuickOpen } from '@/features/files/quick-open'
 import { api } from '@/lib/api'
 import { runAction } from '@/lib/run-action'
@@ -155,6 +156,20 @@ export function builtInCommands(context: CommandContext): Command[] {
           run: () => openUserGuide(page),
         })),
       }),
+    },
+    {
+      id: 'help.diagnostics',
+      title: 'Copy diagnostics (for a bug report)',
+      group: 'Help',
+      keywords: ['bug', 'log', 'logs', 'debug', 'version', 'report'],
+      run: () => void copyDiagnostics(),
+    },
+    {
+      id: 'help.logFolder',
+      title: 'Open log folder',
+      group: 'Help',
+      keywords: ['log', 'logs', 'debug'],
+      run: () => void openLogFolder(),
     },
     {
       id: 'help.issue',

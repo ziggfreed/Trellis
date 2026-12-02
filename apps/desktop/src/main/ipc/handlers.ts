@@ -9,6 +9,8 @@
  */
 import { basename, join, relative, resolve } from 'node:path'
 import { existsSync, readdirSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
+import { release } from 'node:os'
 import { app, dialog, ipcMain, safeStorage, shell, BrowserWindow } from 'electron'
 import * as git from '@trellis/git'
 import {
@@ -25,6 +27,8 @@ import { RepoWatcher } from '../services/repo-watcher'
 import { cancelOperation, endOperation, startOperation } from '../services/operations'
 import { getLogPage, keepLogReaders } from '../services/log-cache'
 import { CommandLog } from '../services/command-log'
+import { AppLog } from '../services/app-log'
+import { buildDiagnostics } from '../services/diagnostics'
 import { onBusy } from '../services/repo-queue'
 import { AutoFetcher } from '../services/auto-fetch'
 import { openEditor, openTerminal } from '../services/external-apps'
@@ -91,6 +95,7 @@ export function createHandlers(
   plugins: ReturnType<typeof createPluginService>,
   ai: ReturnType<typeof createAiService>,
   updater: Updater,
+  appLog: AppLog,
 ): IpcHandlers {
   return {
     ...plugins.handlers,
@@ -104,6 +109,33 @@ export function createHandlers(
     ),
 
     'app:getInfo': () => ({ version: APP_VERSION, platform: process.platform }),
+
+    // --- Diagnostics (main/services/app-log.ts) ---------------------------------
+    'app:logError': (message) => {
+      assertString(message, 'message')
+      appLog.error(`UI: ${message}`)
+    },
+    'app:getDiagnostics': async () => {
+      const installation = await git.checkGitInstallation().catch(() => null)
+      return buildDiagnostics({
+        appVersion: APP_VERSION,
+        versions: process.versions,
+        os: { platform: process.platform, release: release(), arch: process.arch },
+        git:
+          installation === null
+            ? 'unknown (the check failed)'
+            : installation.status === 'not-installed'
+              ? 'not installed'
+              : `${installation.version.major}.${installation.version.minor}.${installation.version.patch}${installation.status === 'too-old' ? ' (too old)' : ''}`,
+        openRepos: settings.get().openTabs.length,
+        log: await appLog.tail(200),
+      })
+    },
+    'app:openLogFolder': async () => {
+      await mkdir(appLog.dir, { recursive: true })
+      const problem = await shell.openPath(appLog.dir)
+      if (problem) throw new Error(problem)
+    },
 
     'git:checkInstallation': () => git.checkGitInstallation(),
 
@@ -347,7 +379,24 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     sendToAllWindows('repo:changed', { path, scope })
     plugins.manager.repoChanged(path)
   })
-  const commandLog = new CommandLog((entry) => sendToAllWindows('git:command', entry))
+  // The log file for bug reports: failed git commands, handler errors,
+  // main-process errors and errors the UI reports (see app-log.ts).
+  const appLog = new AppLog(join(app.getPath('userData'), 'logs'))
+  appLog.info(
+    `Trellis ${APP_VERSION} started (Electron ${process.versions.electron}, ${process.platform} ${release()} ${process.arch})`,
+  )
+  // A monitor only observes: Electron's own handling of a crash is unchanged.
+  process.on('uncaughtExceptionMonitor', (error) => appLog.error('Uncaught exception', error))
+  process.on('unhandledRejection', (reason) => appLog.error('Unhandled promise rejection', reason))
+
+  const commandLog = new CommandLog((entry) => {
+    sendToAllWindows('git:command', entry)
+    if (entry.error) {
+      appLog.warn(
+        `git ${entry.args.join(' ')} failed (exit ${entry.exitCode ?? 'none'}, in ${entry.cwd}): ${entry.error}`,
+      )
+    }
+  })
   onBusy((notice) => sendToAllWindows('repo:busy', notice))
 
   // The helper scripts must be real files git can run, so they live in the
@@ -372,10 +421,27 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
   )
   autoFetcher.configure(settings.get().autoFetchMinutes)
 
-  const handlers = createHandlers(settings, watcher, commandLog, autoFetcher, plugins, ai, updater)
+  const handlers = createHandlers(
+    settings,
+    watcher,
+    commandLog,
+    autoFetcher,
+    plugins,
+    ai,
+    updater,
+    appLog,
+  )
   for (const channel of IPC_CHANNELS) {
     const handler = handlers[channel] as (...args: unknown[]) => unknown
-    ipcMain.handle(channel, (_event, ...args: unknown[]) => handler(...args))
+    ipcMain.handle(channel, async (_event, ...args: unknown[]) => {
+      try {
+        return await handler(...args)
+      } catch (error) {
+        // Logged here once for every channel, then passed on to the UI as before.
+        appLog.error(`${channel} failed`, error)
+        throw error
+      }
+    })
   }
 
   // Load plugins in the background; the UI asks for their state when it's ready.

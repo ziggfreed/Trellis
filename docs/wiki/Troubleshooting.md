@@ -6,7 +6,7 @@ Set them from the card on the home screen, or run **Set your git name and email�
 
 ## A git command failed
 
-The message shows git's own error. Open the **Git log** (`` Ctrl+` ``, or **Git log** in the status bar) to see exactly which command ran and what it printed. See [the git log](The-Repository-Window#the-git-log-see-exactly-what-trellis-runs).
+The message shows git's own error. Open the **Git log** (`` Ctrl+` ``, or **Git log** in the status bar) to see exactly which command ran; failed commands show git's error underneath, in red. Click a command to copy it and run it yourself in a terminal. See [the git log](The-Repository-Window#the-git-log-see-exactly-what-trellis-runs).
 
 ## A commit failed because of a hook
 
@@ -38,4 +38,12 @@ Turn it off in **Settings → Plugins**. Errors are shown under the plugin. See 
 
 ## Something else
 
-Please [open an issue](https://github.com/ziggfreed/Trellis/issues) with the steps to reproduce it. A copy of the relevant lines from the Git log helps a lot.
+Please [open an issue](https://github.com/ziggfreed/Trellis/issues) with the steps to reproduce it, and paste in the **diagnostics**: in **Settings → General → Diagnostics** (or the command palette), click **Copy diagnostics**. That copies the versions of Trellis, git and your system, plus the recent entries from Trellis's log: failed git commands with git's error, and any errors inside Trellis. Have a look before sending: it includes your repositories' folder paths.
+
+**Open log folder** (next to it) shows the log file itself, `trellis.log`, in Trellis's settings folder:
+
+- Windows: `%APPDATA%\Trellis\logs`
+- macOS: `~/Library/Application Support/Trellis/logs`
+- Linux: `~/.config/Trellis/logs`
+
+It's plain text and never grows past about 2 MB (older entries move to `trellis.old.log`, which is replaced each time).

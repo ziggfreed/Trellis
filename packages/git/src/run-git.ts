@@ -91,6 +91,12 @@ export interface GitCommandEvent {
   cwd: string
   exitCode: number | null
   durationMs: number
+  /**
+   * Why it failed (git's error output, progress lines dropped), or undefined
+   * if it succeeded. An exit code the caller expects (some commands use 1 to
+   * mean "no") isn't a failure.
+   */
+  error?: string
 }
 
 type GitCommandListener = (event: GitCommandEvent) => void
@@ -208,8 +214,14 @@ export function runGitBuffer(
       options.onStderr?.(chunk.toString('utf8'))
     })
 
-    const notify = (exitCode: number | null) => {
-      const event = { args, cwd: options.cwd, exitCode, durationMs: Date.now() - started }
+    const notify = (exitCode: number | null, error?: string) => {
+      const event: GitCommandEvent = {
+        args,
+        cwd: options.cwd,
+        exitCode,
+        durationMs: Date.now() - started,
+        ...(error ? { error } : {}),
+      }
       for (const listener of listeners) listener(event)
     }
 
@@ -219,7 +231,6 @@ export function runGitBuffer(
     child.on('error', (err: NodeJS.ErrnoException) => {
       if (settled) return
       settled = true
-      notify(null)
       // Node reports ENOENT both when the git program is missing AND when the
       // working directory doesn't exist, so check which one it was.
       const cwdMissing = err.code === 'ENOENT' && !existsSync(options.cwd)
@@ -229,6 +240,7 @@ export function runGitBuffer(
         : notInstalled
           ? 'Git is not installed or is not on your PATH.'
           : `Failed to run git ${args.join(' ')}: ${err.message}`
+      notify(null, message)
       reject(new GitError(message, args, undefined, notInstalled))
     })
 
@@ -245,7 +257,14 @@ export function runGitBuffer(
       if (settled || !exit) return
       settled = true
       const { code, signal } = exit
-      notify(code)
+      const failed = code === null || !okExitCodes.includes(code)
+      notify(
+        code,
+        failed
+          ? errorDetail(Buffer.concat(stderr).toString('utf8')) ||
+              (code === null ? `killed (${signal})` : `exit code ${code}`)
+          : undefined,
+      )
       if (code === null) {
         // Killed by a signal from outside the app.
         reject(new GitError(`git ${args.join(' ')} was killed (${signal})`, args))

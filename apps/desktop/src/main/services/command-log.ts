@@ -57,6 +57,7 @@ export class CommandLog {
         exitCode: event.exitCode,
         durationMs: event.durationMs,
         readOnly: isReadOnlyCommand(event.args),
+        ...(event.error ? { error: event.error } : {}),
       }
       this.entries.push(entry)
       if (this.entries.length > MAX_ENTRIES) this.entries.shift()
