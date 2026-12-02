@@ -26,9 +26,11 @@ test('a failed checkout is logged, shown in the git log, and included in diagnos
     .getByRole('navigation', { name: 'Repository' })
     .getByRole('button', { name: /^other/ })
     .dblclick()
-  await expect(window.locator('[data-sonner-toast][data-type="error"]')).toContainText(
-    'would be overwritten',
-  )
+  // Trellis offers to stash the changes instead of only showing the error;
+  // turn that down, so the failed checkout is all that happened.
+  const dialog = window.getByRole('dialog')
+  await expect(dialog).toContainText('Your uncommitted changes are in the way')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
 
   // The log file has the failed command with git's explanation.
   const logFile = join(userData, 'logs', 'trellis.log')

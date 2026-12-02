@@ -6,6 +6,7 @@ A **branch** is a line of work. You usually keep `main` working and do each chan
 
 - **Create**: **Branch** in the toolbar, or right-click a commit and choose **Create branch here…**. Leave **Switch to the new branch** ticked to start working on it.
 - **Switch**: **double-click** the branch in the sidebar, or right-click it and choose **Check out**. Trellis shows "Switching to…" while it works.
+- **Uncommitted changes in the way**: if git won't switch because your changes would be overwritten, Trellis offers to stash them, switch, and bring them back. Before offering to bring them back it checks (without touching anything) that reapplying won't conflict on the other branch. If it would, it offers **Stash and switch** instead and leaves the changes in the stash, listing the files that would clash. One undo puts you back on the old branch with your changes. (The check needs git 2.40 or newer; with older git the changes are always kept in the stash.)
 - **Remote branches** (under **Remotes** in the sidebar, like `origin/feature`): double-click one to get a local `feature` branch that tracks it, created if needed.
 - Double-clicking a commit in the history also checks out its branch. A commit with no branch asks first, because you'd be on no branch ("detached HEAD").
 

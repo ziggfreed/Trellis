@@ -70,24 +70,24 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done
 
 ## 5. Branches, remotes & syncing
 
-| Pri | Feature                                                                                                                        | Status                                    |
-| --- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| P0  | Sidebar: local branches, remotes, tags, stashes; branch folders (feature/x)                                                    | ✅                                        |
-| P1  | Search the sidebar (branches, remote branches, tags, stashes, worktrees)                                                       | ✅                                        |
-| P1  | Files view: folder tree (working tree or any commit), Go to file (Ctrl+P), quick edit with drafts, blame/history from any file | ✅                                        |
-| P0  | Create / checkout / rename / delete branch (double-click to check out, incl. remote branches)                                  | ✅                                        |
-| P0  | Fetch / pull (merge or rebase) / push, with progress and ahead/behind counts                                                   | ✅                                        |
-| P0  | Merge branch (with conflict detection)                                                                                         | ✅                                        |
-| P0  | Auth: use system git credential helpers + SSH agent; prompt for credentials when needed                                        | ✅ helpers + askpass prompts (HTTPS, SSH) |
-| P1  | **Drag and drop** in the graph: drag branch onto branch to merge/rebase, drag to remote to push                                | ✅                                        |
-| P1  | Cherry-pick, revert, reset (soft/mixed/hard) from context menu                                                                 | ✅                                        |
-| P1  | Stash: save (with message, include untracked), apply/pop/drop, view diff                                                       | ✅                                        |
-| P1  | Tags: create (annotated/lightweight), push, delete                                                                             | ✅                                        |
-| P1  | Manage remotes (add/edit/remove)                                                                                               | ✅                                        |
-| P1  | Force push with `--force-with-lease` safety by default                                                                         | ✅                                        |
-| P2  | Prune stale branches helper ("delete all branches merged into main")                                                           | ✅ incl. squash/rebase merges, remotes    |
-| P2  | Mark branches that aren't on a remote (never pushed / remote deleted)                                                          | ✅ "local", "gone", "not tracking"        |
-| P2  | Git-flow / trunk-based helpers                                                                                                 | ⬜                                        |
+| Pri | Feature                                                                                                                                              | Status                                    |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| P0  | Sidebar: local branches, remotes, tags, stashes; branch folders (feature/x)                                                                          | ✅                                        |
+| P1  | Search the sidebar (branches, remote branches, tags, stashes, worktrees)                                                                             | ✅                                        |
+| P1  | Files view: folder tree (working tree or any commit), Go to file (Ctrl+P), quick edit with drafts, blame/history from any file                       | ✅                                        |
+| P0  | Create / checkout / rename / delete branch (double-click to check out, incl. remote branches; stash, switch and reapply when changes are in the way) | ✅                                        |
+| P0  | Fetch / pull (merge or rebase) / push, with progress and ahead/behind counts                                                                         | ✅                                        |
+| P0  | Merge branch (with conflict detection)                                                                                                               | ✅                                        |
+| P0  | Auth: use system git credential helpers + SSH agent; prompt for credentials when needed                                                              | ✅ helpers + askpass prompts (HTTPS, SSH) |
+| P1  | **Drag and drop** in the graph: drag branch onto branch to merge/rebase, drag to remote to push                                                      | ✅                                        |
+| P1  | Cherry-pick, revert, reset (soft/mixed/hard) from context menu                                                                                       | ✅                                        |
+| P1  | Stash: save (with message, include untracked), apply/pop/drop, view diff                                                                             | ✅                                        |
+| P1  | Tags: create (annotated/lightweight), push, delete                                                                                                   | ✅                                        |
+| P1  | Manage remotes (add/edit/remove)                                                                                                                     | ✅                                        |
+| P1  | Force push with `--force-with-lease` safety by default                                                                                               | ✅                                        |
+| P2  | Prune stale branches helper ("delete all branches merged into main")                                                                                 | ✅ incl. squash/rebase merges, remotes    |
+| P2  | Mark branches that aren't on a remote (never pushed / remote deleted)                                                                                | ✅ "local", "gone", "not tracking"        |
+| P2  | Git-flow / trunk-based helpers                                                                                                                       | ⬜                                        |
 
 ## 6. Advanced git
 

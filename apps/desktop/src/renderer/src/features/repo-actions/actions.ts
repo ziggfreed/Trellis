@@ -10,7 +10,7 @@
  * results appear in the UI as the repository's data refreshes.
  */
 import { toast } from 'sonner'
-import type { Ref, Stash, Worktree } from '@shared/ipc'
+import type { CheckoutTarget, Ref, Stash, Worktree } from '@shared/ipc'
 import { api } from '@/lib/api'
 import { queryClient, repoKeys } from '@/lib/query-client'
 import { runAction } from '@/lib/run-action'
@@ -28,6 +28,7 @@ import type { CheckoutChoice } from '@/features/history/checkout-target'
 import { planPush } from './push-plan'
 import { trackOperation } from './operations-store'
 import { validateRefName } from './ref-names'
+import { isBlockedByLocalChanges, offerStashSwitch } from './stash-switch'
 import { joinPath } from '@/features/create-repo/clone-paths'
 import { openRepoTab } from '@/features/repos/use-repos'
 
@@ -141,20 +142,43 @@ export async function createBranch(repo: string, startPoint?: { ref: string; lab
   )
 }
 
+/**
+ * Check out `target` (named `name` in messages). If uncommitted changes are
+ * in the way, offer to stash them, switch and bring them back (stash-switch.ts)
+ * instead of only showing git's error.
+ */
+async function runCheckout(repo: string, target: CheckoutTarget, name: string, pending: string) {
+  let blocked = false
+  const done = await runAction(
+    repo,
+    async () => {
+      try {
+        await api.invoke('repo:checkout', repo, target)
+        return true
+      } catch (error) {
+        if (!isBlockedByLocalChanges(errorMessage(error))) throw error
+        blocked = true
+        return false
+      }
+    },
+    { pending },
+  )
+  if (done) toast.success(target.kind === 'commit' ? `Checked out ${name}` : `Switched to ${name}`)
+  else if (blocked) await offerStashSwitch(repo, target, name)
+}
+
 export function checkoutBranch(repo: string, name: string) {
-  return runAction(repo, () => api.invoke('repo:checkout', repo, { kind: 'branch', name }), {
-    pending: `Switching to ${name}…`,
-    success: `Switched to ${name}`,
-  })
+  return runCheckout(repo, { kind: 'branch', name }, name, `Switching to ${name}…`)
 }
 
 /** Check out a remote branch as a local branch with the same name (created if needed). */
 export function checkoutRemoteBranch(repo: string, ref: Ref) {
   const localName = remoteBranchShortName(ref)
-  return runAction(
+  return runCheckout(
     repo,
-    () => api.invoke('repo:checkout', repo, { kind: 'remote-branch', name: ref.name, localName }),
-    { pending: `Switching to ${localName}…`, success: `Switched to ${localName}` },
+    { kind: 'remote-branch', name: ref.name, localName },
+    localName,
+    `Switching to ${localName}…`,
   )
 }
 
@@ -166,10 +190,12 @@ export async function checkoutCommit(repo: string, sha: string) {
     confirmLabel: 'Check out',
   })
   if (ok)
-    await runAction(repo, () => api.invoke('repo:checkout', repo, { kind: 'commit', sha }), {
-      pending: `Checking out ${shortSha(sha)}…`,
-      success: `Checked out ${shortSha(sha)}`,
-    })
+    await runCheckout(
+      repo,
+      { kind: 'commit', sha },
+      shortSha(sha),
+      `Checking out ${shortSha(sha)}…`,
+    )
 }
 
 /**
