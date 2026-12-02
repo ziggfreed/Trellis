@@ -14,7 +14,7 @@
  */
 import { basename } from 'node:path'
 import * as git from '@trellis/git'
-import type { IpcArgs, IpcChannel, IpcResult } from '@shared/ipc'
+import type { CheckoutTarget, IpcArgs, IpcChannel, IpcResult } from '@shared/ipc'
 import { runExclusive } from '../services/repo-queue'
 import { endOperation, startOperation } from '../services/operations'
 import { respond } from '../services/auth-prompts'
@@ -55,6 +55,39 @@ function recorded<T>(
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** Check out a branch, remote branch (as a local one) or commit. */
+function checkout(path: string, target: CheckoutTarget): Promise<void> {
+  if (target.kind === 'branch') return git.checkoutBranch(path, target.name)
+  if (target.kind === 'remote-branch')
+    return git.checkoutRemoteBranch(path, target.name, target.localName)
+  return git.checkoutCommit(path, target.sha)
+}
+
+/** How to name a checkout target in messages and the stash. */
+const targetName = (target: CheckoutTarget) =>
+  target.kind === 'commit'
+    ? target.sha.slice(0, 7)
+    : target.kind === 'branch'
+      ? target.name
+      : target.localName
+
+/**
+ * The commit a checkout would land on, for predicting a stash switch: a
+ * remote branch whose local branch already exists switches to that local one.
+ */
+async function checkoutCommitish(path: string, target: CheckoutTarget): Promise<string> {
+  if (target.kind === 'commit') return target.sha
+  if (target.kind === 'branch') return `refs/heads/${target.name}`
+  const local = await git.runGit(
+    ['rev-parse', '--verify', '-q', `refs/heads/${target.localName}`],
+    {
+      cwd: path,
+      okExitCodes: [0, 1],
+    },
+  )
+  return local.exitCode === 0 ? `refs/heads/${target.localName}` : `refs/remotes/${target.name}`
+}
 
 /** Send progress for a long operation to the UI. */
 export type ProgressSender = (operationId: string, phase: string, percent: number) => void
@@ -187,12 +220,25 @@ export function createWriteHandlers(commandLog: CommandLog, sendProgress: Progre
         target.kind === 'commit'
           ? `Check out ${target.sha.slice(0, 7)}`
           : `Check out ${target.kind === 'branch' ? target.name : target.localName}`
-      return recorded(path, label, true, () => {
-        if (target.kind === 'branch') return git.checkoutBranch(path, target.name)
-        if (target.kind === 'remote-branch')
-          return git.checkoutRemoteBranch(path, target.name, target.localName)
-        return git.checkoutCommit(path, target.sha)
-      })
+      return recorded(path, label, true, () => checkout(path, target))
+    },
+
+    'repo:planStashSwitch': async (path, target) => {
+      assertString(path, 'path')
+      assertCheckoutTarget(target)
+      return git.planStashSwitch(path, await checkoutCommitish(path, target))
+    },
+
+    'repo:stashSwitch': (path, target, reapply) => {
+      assertString(path, 'path')
+      assertCheckoutTarget(target)
+      const name = targetName(target)
+      return recorded(path, `Stash changes and switch to ${name}`, true, () =>
+        git.stashSwitch(path, () => checkout(path, target), {
+          reapply: reapply === true,
+          message: `Changes put aside to switch to ${name}`,
+        }),
+      )
     },
 
     'repo:moveBranch': (path, name, target) => {

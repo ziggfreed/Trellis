@@ -55,6 +55,8 @@ import type {
   TimelinePage,
   TimelineRange,
   FileList,
+  StashSwitchPlan,
+  StashSwitchResult,
 } from '@trellis/git/types'
 import type { FilePatch } from '@trellis/git/patch'
 import type { CommandArgs, CommitDecoration, Contributions, PanelItem } from '@trellis/plugin-api'
@@ -471,6 +473,16 @@ export interface IpcContract {
     result: void
   }
   'repo:checkout': { args: [path: string, target: CheckoutTarget]; result: void }
+  /**
+   * When uncommitted changes block a checkout: would they come back cleanly
+   * after switching? (Predicted without changing anything; see git stash-switch.ts.)
+   */
+  'repo:planStashSwitch': { args: [path: string, target: CheckoutTarget]; result: StashSwitchPlan }
+  /** Stash the changes, check out `target`, and (with `reapply`) bring them back. One undo. */
+  'repo:stashSwitch': {
+    args: [path: string, target: CheckoutTarget, reapply: boolean]
+    result: StashSwitchResult
+  }
   /** Point a (not checked out) branch at another commit. */
   'repo:moveBranch': { args: [path: string, name: string, target: string]; result: void }
   'repo:renameBranch': { args: [path: string, from: string, to: string]; result: void }
@@ -849,6 +861,8 @@ const channelMap: Record<IpcChannel, true> = {
   'repo:getRecentMessages': true,
   'repo:createBranch': true,
   'repo:checkout': true,
+  'repo:planStashSwitch': true,
+  'repo:stashSwitch': true,
   'repo:moveBranch': true,
   'repo:renameBranch': true,
   'repo:deleteBranch': true,

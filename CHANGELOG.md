@@ -8,6 +8,7 @@ All notable changes to Trellis are listed here. The format follows
 
 ### Added
 
+- **Stash and switch**: when uncommitted changes stop you switching branch, Trellis offers to stash them, switch, and reapply them. It checks beforehand whether reapplying would conflict on the other branch, and if so keeps the changes safely in the stash instead (listing the files that would clash). One undo reverses the whole thing.
 - **Diagnostics for bug reports**: Trellis now keeps a log file of failed git commands (with git's error) and errors inside the app. **Copy diagnostics** (Settings → General → Diagnostics, or the command palette) copies the versions of Trellis, git and your system plus the recent log, ready to paste into a report; **Open log folder** shows the file.
 - The git log panel shows git's error message under failed commands.
 - **Swap staged and unstaged**: a button on the Staged header (and a command palette entry) moves every staged file to Unstaged and every unstaged file to Staged in one step. Partly staged files stay as they are; one undo reverses the swap.

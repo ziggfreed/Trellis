@@ -154,6 +154,24 @@ export interface TimelinePage {
   hasMore: boolean
 }
 
+/** Can uncommitted changes come back after switching branch? (see `planStashSwitch`) */
+export type StashSwitchPlan =
+  /** The changes can come back on the target as they are. */
+  | { reapply: 'clean' }
+  /** Bringing them back would conflict in these files. */
+  | { reapply: 'conflicts'; files: string[] }
+  /** This git is too old to tell (merge-tree needs 2.40). */
+  | { reapply: 'unknown' }
+
+export interface StashSwitchResult {
+  /** True if the changes were brought back on the new branch. */
+  reapplied: boolean
+  /** True if they're still in the stash (not reapplied, or reapplying conflicted). */
+  stashKept: boolean
+  /** True if reapplying hit conflicts after all (files have conflict markers). */
+  conflicts: boolean
+}
+
 /** The files in a repository (see `listFiles`). */
 export interface FileList {
   /** File paths relative to the repository root, sorted. */
