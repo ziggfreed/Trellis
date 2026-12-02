@@ -13,7 +13,11 @@ import { toggleCommandLog } from '@/features/command-log/command-log-store'
 import { openSettings } from '@/features/settings/settings-dialog'
 import { openWorkspace, saveTabsAsWorkspace } from '@/features/workspaces/workspace-actions'
 import { groupChanges } from '@/features/changes/group-changes'
-import { stageEntries, unstageEntries } from '@/features/changes/change-actions'
+import {
+  stageEntries,
+  swapStagedAndUnstaged,
+  unstageEntries,
+} from '@/features/changes/change-actions'
 import { shortcutLabel } from '@/features/shortcuts/shortcut-label'
 import { openInEditor, openInTerminal } from '@/features/repo-actions/open-external'
 import * as actions from '@/features/repo-actions/actions'
@@ -397,6 +401,13 @@ export function builtInCommands(context: CommandContext): Command[] {
       title: 'Unstage all changes',
       group: 'Git',
       run: () => void currentChanges().then((c) => unstageEntries(path, c.staged)),
+    },
+    {
+      id: 'git.swapStaged',
+      title: 'Swap staged and unstaged files',
+      group: 'Git',
+      run: () =>
+        void currentChanges().then((c) => swapStagedAndUnstaged(path, c.staged, c.unstaged)),
     },
     { id: 'git.stash', title: 'Stash changes…', group: 'Git', run: () => void actions.stash(path) },
     {

@@ -8,6 +8,7 @@ import {
   getStatus,
   stageFiles,
   stashPush,
+  swapStaged,
   unstageFiles,
 } from '../src'
 import { createTempRepo, type TempRepo } from './helpers'
@@ -60,6 +61,26 @@ describe('stageFiles / unstageFiles', () => {
     for (const p of paths) await repo.write(p, p)
     await stageFiles(repo.path, paths)
     expect((await getStatus(repo.path)).files.every((f) => f.staged === 'added')).toBe(true)
+  })
+})
+
+describe('swapStaged', () => {
+  it('unstages the staged files and stages the unstaged ones', async () => {
+    repo = await createTempRepo()
+    await repo.write('a.txt', '1')
+    await repo.write('b.txt', '1')
+    await repo.commit('base')
+    await repo.write('a.txt', '2')
+    await repo.git('add', 'a.txt') // staged
+    await repo.write('b.txt', '2') // unstaged
+    await repo.write('new.txt', 'n') // untracked
+
+    await swapStaged(repo.path, { stage: ['b.txt', 'new.txt'], unstage: ['a.txt'] })
+    expect(await statusOf(repo)).toEqual({
+      'a.txt': [null, 'modified'],
+      'b.txt': ['modified', null],
+      'new.txt': ['added', null],
+    })
   })
 })
 

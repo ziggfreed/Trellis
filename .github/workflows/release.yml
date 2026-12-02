@@ -78,7 +78,12 @@ jobs:
             echo "delete this tag and tag the new commit (see the steps at the top of this file)."
             exit 1
           fi
-      - run: pnpm test
+      # No test run here: main only changes through pull requests, CI must
+      # pass on them (a required check in the "Branch cleanliness" ruleset),
+      # and they must be up to date with main first, so the code being
+      # released has already been tested on every platform. Running the
+      # tests again only made releases slower and let a timing-sensitive
+      # test stop one. A broken build still fails the step below.
       - name: Build installers
         run: pnpm package --publish never
         env:

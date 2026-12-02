@@ -68,6 +68,29 @@ describe('LogReader', () => {
     await expect(page).rejects.toThrow('closed')
   })
 
+  it('when retired, answers the requests it already has instead of failing them', async () => {
+    repo = await createTempRepo()
+    await addLinearCommits(repo, 3000)
+    const r = new LogReader(repo.path)
+    const first = r.getPage(0, 500)
+    const deep = r.getPage(2500, 500) // still being read when retired
+    r.retire()
+    expect((await first).commits).toHaveLength(500)
+    const page = await deep
+    expect(page.commits).toHaveLength(500)
+    expect(page.commits[0]?.subject).toBe('commit 500')
+  })
+
+  it('stops straight away when retired with nothing waiting', async () => {
+    repo = await createTempRepo()
+    await addLinearCommits(repo, 10)
+    const r = new LogReader(repo.path)
+    await r.getPage(0, 5)
+    r.retire()
+    // Now disposed: a further request fails, as after dispose().
+    await expect(r.getPage(0, 5)).rejects.toThrow('closed')
+  })
+
   it('respects the scope', async () => {
     repo = await createTempRepo()
     await addLinearCommits(repo, 3)

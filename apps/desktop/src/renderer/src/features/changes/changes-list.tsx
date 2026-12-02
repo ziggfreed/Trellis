@@ -14,11 +14,12 @@
  * - Hover a file for buttons; double-click it to move it to the other list.
  *   Both act on all the selected files if the file is one of them.
  * - Drag files (one, or the selection) from one list to the other.
+ * - The swap button on the Staged header exchanges the two lists (swap.ts).
  * - Right-click a file for the same actions plus blame, history, ignore...
  */
 import { LoadingState } from '@/components/loading-state'
 import { useState } from 'react'
-import { Archive, Check, ExternalLink, Minus, Plus, Undo2 } from 'lucide-react'
+import { Archive, ArrowUpDown, Check, ExternalLink, Minus, Plus, Undo2 } from 'lucide-react'
 import type { DiffTarget } from '@shared/ipc'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/api'
@@ -39,8 +40,10 @@ import {
   discardStagedEntries,
   stageEntries,
   stashEntries,
+  swapStagedAndUnstaged,
   unstageEntries,
 } from './change-actions'
+import { planSwap, swapChangesSomething } from './swap'
 import {
   NO_SELECTION,
   clickSelection,
@@ -215,6 +218,9 @@ function FileListPane(props: PaneProps) {
     discard: multi ? 'Discard selected' : staged ? 'Discard staged changes' : 'Discard all',
   }
 
+  // Only offered when it would move something (see swap.ts).
+  const canSwap = staged && swapChangesSomething(planSwap(entries, props.otherEntries))
+
   /** Nothing to list: show a hint instead. */
   const empty = entries.length === 0 && !props.conflicts?.length
 
@@ -261,6 +267,20 @@ function FileListPane(props: PaneProps) {
           </span>
         )}
         <div className="ml-auto flex">
+          {staged && (
+            // Swapping involves both lists; it lives on the Staged header,
+            // between the two.
+            <RowButton
+              label="Swap staged and unstaged"
+              disabled={!canSwap}
+              onClick={() => {
+                props.setSelection(NO_SELECTION)
+                void swapStagedAndUnstaged(repoPath, entries, props.otherEntries)
+              }}
+            >
+              <ArrowUpDown />
+            </RowButton>
+          )}
           <RowButton label={labels.stash} disabled={!targets.length} onClick={() => stash(targets)}>
             <Archive />
           </RowButton>

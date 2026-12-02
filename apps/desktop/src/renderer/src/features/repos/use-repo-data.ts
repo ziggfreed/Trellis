@@ -7,6 +7,7 @@ import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-qu
 import type { CommitFilter, DiffTarget, LogOrder, LogScope } from '@shared/ipc'
 import { api } from '@/lib/api'
 import { repoKeys } from '@/lib/query-client'
+import { writesSettled } from '@/lib/pending-writes'
 
 /** How many commits to load at a time in the history list. */
 export const LOG_PAGE_SIZE = 500
@@ -14,7 +15,12 @@ export const LOG_PAGE_SIZE = 500
 export function useStatus(path: string) {
   return useQuery({
     queryKey: repoKeys.status(path),
-    queryFn: () => api.invoke('repo:getStatus', path),
+    // Wait for a stage/unstage/discard still running, so the answer can't
+    // undo the lists' instant update (see lib/pending-writes.ts).
+    queryFn: async () => {
+      await writesSettled(path)
+      return api.invoke('repo:getStatus', path)
+    },
   })
 }
 
