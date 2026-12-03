@@ -595,3 +595,10 @@ export interface RecentMessage {
   /** When it was last used (commit time, ms since 1970). */
   date: number
 }
+
+/** A remote repository's branches, as listed before cloning it. */
+export interface RemoteBranchList {
+  branches: string[]
+  /** The branch a plain clone checks out (the remote's HEAD), if it has one. */
+  defaultBranch: string | null
+}

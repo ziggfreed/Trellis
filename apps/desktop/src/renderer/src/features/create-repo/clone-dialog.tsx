@@ -1,6 +1,8 @@
 /**
- * Dialog for cloning a repository: enter a URL, choose where to put it, and
- * watch the progress. When finished, the new repository opens in a tab.
+ * Dialog for cloning a repository: enter a URL, choose where to put it,
+ * optionally pick a branch (suggestions come from the remote once you move
+ * past the URL) and whether to include submodules, then watch the progress.
+ * When finished, the new repository opens in a tab.
  *
  * The dialog can't be closed while cloning except via Cancel, which stops git.
  */
@@ -19,9 +21,11 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { api } from '@/lib/api'
+import { errorMessage } from '@/lib/errors'
 import { useSettingsStore } from '@/features/settings/settings-store'
 import { openRepoTab } from '@/features/repos/use-repos'
 import { joinPath, repoNameFromUrl, validateFolderName } from './clone-paths'
+import { branchListStatus, type BranchListing } from './clone-branches'
 import { useCreateRepoStore } from './create-repo-store'
 
 type CloneState =
@@ -42,6 +46,7 @@ export function CloneDialog() {
 
 function CloneForm({ onDone }: { onDone: () => void }) {
   const lastFolder = useSettingsStore((s) => s.settings.lastCloneFolder)
+  const lastSubmodules = useSettingsStore((s) => s.settings.cloneSubmodules)
   const updateSettings = useSettingsStore((s) => s.update)
 
   const [url, setUrl] = useState('')
@@ -49,6 +54,9 @@ function CloneForm({ onDone }: { onDone: () => void }) {
   // The name follows the URL until the user types their own.
   const [customName, setCustomName] = useState<string | null>(null)
   const [state, setState] = useState<CloneState>({ status: 'idle' })
+  const [branch, setBranch] = useState('')
+  const [submodules, setSubmodules] = useState(lastSubmodules)
+  const [listing, setListing] = useState<BranchListing>({ status: 'idle' })
 
   const name = customName ?? repoNameFromUrl(url)
   const nameError = name ? validateFolderName(name) : null
@@ -65,6 +73,29 @@ function CloneForm({ onDone }: { onDone: () => void }) {
     })
   }, [operationId])
 
+  // Ask the remote for its branches (git ls-remote) when the user leaves the
+  // URL box or goes to the branch box, rather than on every keystroke: each
+  // try contacts the server and may ask for a password.
+  const loadBranches = async () => {
+    const target = url.trim()
+    if (!target || (listing.status !== 'idle' && listing.url === target)) return
+    setListing({ status: 'loading', url: target })
+    try {
+      const result = await api.invoke('repo:listRemoteBranches', target)
+      // Ignore the answer if the URL changed while we waited.
+      setListing((current) =>
+        current.url === target ? { status: 'loaded', url: target, ...result } : current,
+      )
+    } catch (error) {
+      setListing((current) =>
+        current.url === target
+          ? { status: 'error', url: target, message: errorMessage(error) }
+          : current,
+      )
+    }
+  }
+  const branchStatus = branchListStatus(listing, url.trim())
+
   const browse = async () => {
     const picked = await api.invoke('dialog:pickFolder', { title: 'Clone into folder' })
     if (picked) setFolder(picked)
@@ -75,8 +106,11 @@ function CloneForm({ onDone }: { onDone: () => void }) {
     if (!canClone) return
     const id = crypto.randomUUID()
     setState({ status: 'cloning', operationId: id, phase: 'Starting', percent: 0 })
-    updateSettings({ lastCloneFolder: folder })
-    const result = await api.invoke('repo:clone', id, url.trim(), joinPath(folder, name))
+    updateSettings({ lastCloneFolder: folder, cloneSubmodules: submodules })
+    const result = await api.invoke('repo:clone', id, url.trim(), joinPath(folder, name), {
+      branch: branch.trim() || undefined,
+      recurseSubmodules: submodules,
+    })
     if (result.ok) {
       openRepoTab(result.repo)
       onDone()
@@ -111,6 +145,7 @@ function CloneForm({ onDone }: { onDone: () => void }) {
             value={url}
             disabled={cloning}
             onChange={(e) => setUrl(e.target.value)}
+            onBlur={() => void loadBranches()}
           />
         </div>
 
@@ -150,6 +185,46 @@ function CloneForm({ onDone }: { onDone: () => void }) {
             <p className="truncate text-xs text-muted-foreground">{joinPath(folder, name)}</p>
           )}
         </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="clone-branch">Branch</Label>
+          <Input
+            id="clone-branch"
+            list="clone-branch-suggestions"
+            placeholder={branchStatus.placeholder}
+            value={branch}
+            disabled={cloning}
+            autoComplete="off"
+            onFocus={() => void loadBranches()}
+            onChange={(e) => setBranch(e.target.value)}
+          />
+          <datalist id="clone-branch-suggestions">
+            {branchStatus.branches.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+          {branchStatus.message && (
+            <p className="text-xs text-muted-foreground" data-testid="clone-branch-status">
+              {branchStatus.message}
+            </p>
+          )}
+        </div>
+
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={submodules}
+            disabled={cloning}
+            onChange={(e) => setSubmodules(e.target.checked)}
+          />
+          <span>
+            Include submodules
+            <span className="block text-xs text-muted-foreground">
+              Also download every submodule, and any submodules inside them.
+            </span>
+          </span>
+        </label>
 
         {state.status === 'cloning' && (
           <div className="space-y-1" aria-live="polite">

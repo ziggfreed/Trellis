@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: Settings = {
   favouriteRepos: [],
   diffLayout: 'unified',
   lastCloneFolder: null,
+  cloneSubmodules: true,
   autoFetchMinutes: 10,
   workspaces: [],
   keybindings: {},
