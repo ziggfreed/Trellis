@@ -50,6 +50,12 @@ The UI tells main which repos to watch (`repo:setWatched`) whenever the open tab
 
 **Sleep and waking.** `ActivityTracker` (`main/services/activity-tracker.ts`) combines the window's visibility with Electron's `powerMonitor` `suspend`/`resume` events (wired in `index.ts`): while asleep everything is paused as if hidden, and 30 s after waking work resumes and the file watcher is restarted (`RepoWatcher.restart`, with refs fingerprinted first so unchanged repositories only refresh their status). Both are logged with the number of running git processes (`runningGitProcesses()` in `run-git.ts`). Background fetches set `GCM_INTERACTIVE=never` and are stopped after 2 minutes; on Windows, cancelling a git command ends its whole process tree (`taskkill /T`), since helpers such as a credential manager outlive git.exe otherwise.
 
+**No pile-ups of git processes.** Three limits keep refreshes from starting git commands faster than they finish:
+
+- `runGit` runs at most `MAX_RUNNING_GIT` (8) commands at once and queues the rest. Streaming `spawnGit` commands aren't counted, since a paused history reader would hold a place for nothing. A long queue is logged (`onGitBacklog`).
+- `ipcMain` handlers for read channels (`get*`, `list*`, `find*`, `read*`) go through `InFlight` (`main/services/in-flight.ts`). A repeat of a request that's still running waits for it, then runs once more for everyone who asked meantime, so no request runs twice at once and nobody gets an answer older than their question.
+- A retired `LogReader` kills its `git log` at once instead of finishing the pages it was asked for.
+
 **Always closable.** If a window hasn't closed 5 s after its close was requested (its UI is stuck and can't answer the beforeunload check), `index.ts` destroys it; quitting has the same safety net (`app.exit`). Choosing **Cancel** in the "unsaved edits" dialog calls both off.
 
 Things that change inside `.git` without meaning anything are ignored by `classifyChange`: lock files, objects, reflogs, Trellis's own undo log, and **git's file monitor cookies** (`.git/fsmonitor--daemon/`). The monitor (`core.fsmonitor=true`) writes a cookie for every `git status`, so reacting to them made each refresh cause the next one.

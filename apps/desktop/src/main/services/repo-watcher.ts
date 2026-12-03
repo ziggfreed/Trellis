@@ -93,6 +93,16 @@ export class RepoWatcher {
     this.scheduler.setActivity(activity)
   }
 
+  /**
+   * The window got focus. If the watcher isn't running (it gave up, or is
+   * waiting to restart), changes may have been missed, so refresh the open
+   * repositories: without the watcher, that's how they stay up to date.
+   */
+  windowFocused(): void {
+    if (this.child && !this.gaveUp) return
+    for (const path of this.watched) this.scheduler.add(path, 'all', null)
+  }
+
   /** For the diagnostics log: is the watcher process running, waiting to restart, or given up? */
   get state(): 'running' | 'stopped' | 'restarting' | 'gave up' {
     if (this.gaveUp) return 'gave up'
@@ -162,7 +172,7 @@ export class RepoWatcher {
         this.gaveUp = true
         this.log(
           `The file watcher stopped ${this.restarts.exitsInARow} times in a row (last exit code ${code}); ` +
-            'not restarting it. Trellis will refresh when its window gets focus.',
+            'not restarting it. Trellis will refresh each time its window gets focus instead.',
         )
         return
       }

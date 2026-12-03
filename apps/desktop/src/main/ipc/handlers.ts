@@ -33,6 +33,7 @@ import { onBusy } from '../services/repo-queue'
 import { AutoFetcher } from '../services/auto-fetch'
 import type { Activity } from '../services/refresh-scheduler'
 import { ActivityTracker } from '../services/activity-tracker'
+import { InFlight, isReadChannel } from '../services/in-flight'
 import { openEditor, openTerminal } from '../services/external-apps'
 import { AskpassServer } from '../services/askpass'
 import { askUser, cancelAllPrompts } from '../services/auth-prompts'
@@ -422,6 +423,9 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     }
   })
   onBusy((notice) => sendToAllWindows('repo:busy', notice))
+  git.onGitBacklog((queued) =>
+    appLog.warn(`${queued} git commands are waiting to run; git can't keep up right now`),
+  )
 
   // The helper scripts must be real files git can run, so they live in the
   // user data folder rather than inside the app package.
@@ -448,6 +452,7 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     (current) => {
       watcher.setActivity(current)
       autoFetcher.setPaused(current === 'hidden')
+      if (current === 'active') watcher.windowFocused()
     },
     () => {
       // File watching may have quietly stopped while asleep: start it afresh.
@@ -470,11 +475,17 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     updater,
     appLog,
   )
+  // Identical read requests made while one is running share its answer
+  // (see in-flight.ts), so repeated refreshes don't pile up git processes.
+  const inFlight = new InFlight()
   for (const channel of IPC_CHANNELS) {
     const handler = handlers[channel] as (...args: unknown[]) => unknown
+    const shared = isReadChannel(channel)
     ipcMain.handle(channel, async (_event, ...args: unknown[]) => {
       try {
-        return await handler(...args)
+        return await (shared
+          ? inFlight.run(channel, args, async () => handler(...args))
+          : handler(...args))
       } catch (error) {
         // Logged here once for every channel, then passed on to the UI as before.
         appLog.error(`${channel} failed`, error)

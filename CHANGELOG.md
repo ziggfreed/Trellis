@@ -18,7 +18,12 @@ All notable changes to Trellis are listed here. The format follows
   - While the computer sleeps, Trellis pauses its background work. After waking, it waits 30 seconds, then starts file watching afresh.
   - Background fetches no longer wait for a Git Credential Manager sign-in window nobody can see, and they stop after 2 minutes. On Windows, cancelling or stopping a git command now also ends the helpers it started.
   - A window that doesn't respond still closes about 5 seconds after you close it, and quitting can't hang.
-  - The diagnostics log now records file watcher restarts, sleeping and waking (with how many git processes are running), stopped background fetches and forced closes.
+  - **Git processes can no longer pile up.** Each refresh used to start new git commands without waiting for earlier ones, so a slow machine could end up with dozens of `git.exe` processes, slowing it further. Now:
+    - at most 8 git commands run at once;
+    - the same request (such as the file status of one repository) is never running twice at once;
+    - a history reload stops the previous `git log` straight away.
+  - With the file watcher stopped, Trellis refreshes each time its window gets focus.
+  - The diagnostics log now records file watcher restarts, sleeping and waking (with how many git processes are running), stopped background fetches, forced closes, and when git commands start queueing up.
 
 ### Changed
 

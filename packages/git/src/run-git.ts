@@ -232,11 +232,94 @@ export function spawnGit(
  */
 const OUTPUT_GRACE_MS = 250
 
+/**
+ * The most git commands `runGit` runs at the same time; the rest wait.
+ *
+ * WHY: a customer's laptop ended up with so many git.exe processes that
+ * even Task Manager froze. Refreshes start new git commands without
+ * waiting for earlier ones (the UI drops an answer it no longer needs, but
+ * the git process carries on), so once git got slower than the refresh
+ * rate, which is easy on a busy Windows laptop, processes piled up, making
+ * git slower still. A hard limit turns that spiral into a short queue.
+ * Streaming commands (spawnGit, the history reader) aren't counted: they
+ * can stay open while paused, and would hold a place for nothing.
+ */
+export const MAX_RUNNING_GIT = 8
+/** A queue this long is worth a line in the diagnostics log (see onGitBacklog). */
+export const BACKLOG_WARNING = 40
+const BACKLOG_WARNING_EVERY_MS = 60_000
+
+let slotsInUse = 0
+const waiting: { start: () => void }[] = []
+let backlogListener: (queued: number) => void = () => {}
+let lastBacklogWarning = -Infinity
+
+/** How many git commands are waiting for one of the MAX_RUNNING_GIT places. */
+export function queuedGitCommands(): number {
+  return waiting.length
+}
+
+/**
+ * Be told (at most once a minute) when BACKLOG_WARNING or more git commands
+ * are waiting, i.e. git can't keep up. The app writes it to its log.
+ */
+export function onGitBacklog(listener: (queued: number) => void): void {
+  backlogListener = listener
+}
+
+/** Wait for a place to run git; rejects if `signal` aborts first. */
+function takeSlot(args: readonly string[], signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted)
+    return Promise.reject(new GitError(`git ${args.join(' ')} was cancelled`, args))
+  if (slotsInUse < MAX_RUNNING_GIT) {
+    slotsInUse++
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => {
+    const entry = {
+      start: () => {
+        signal?.removeEventListener('abort', onAbort)
+        slotsInUse++
+        resolve()
+      },
+    }
+    const onAbort = () => {
+      const index = waiting.indexOf(entry)
+      if (index !== -1) waiting.splice(index, 1)
+      reject(new GitError(`git ${args.join(' ')} was cancelled`, args))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    waiting.push(entry)
+    if (
+      waiting.length >= BACKLOG_WARNING &&
+      Date.now() - lastBacklogWarning >= BACKLOG_WARNING_EVERY_MS
+    ) {
+      lastBacklogWarning = Date.now()
+      backlogListener(waiting.length)
+    }
+  })
+}
+
+function releaseSlot(): void {
+  slotsInUse--
+  waiting.shift()?.start()
+}
+
 /** Run git and return stdout as raw bytes. */
-export function runGitBuffer(
+export async function runGitBuffer(
   args: readonly string[],
   options: RunGitOptions,
 ): Promise<GitResult<Buffer>> {
+  await takeSlot(args, options.signal)
+  try {
+    return await startGit(args, options)
+  } finally {
+    releaseSlot()
+  }
+}
+
+/** Run git now (runGitBuffer, once it has a place). */
+function startGit(args: readonly string[], options: RunGitOptions): Promise<GitResult<Buffer>> {
   const okExitCodes = options.okExitCodes ?? [0]
   const started = Date.now()
 
