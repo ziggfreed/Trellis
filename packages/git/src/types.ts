@@ -307,6 +307,12 @@ export interface Snapshot {
   indexTree: string | null
   /** The working tree saved as a tree, or null if not recorded. */
   worktreeTree: string | null
+  /**
+   * Whether `worktreeTree` includes untracked files. False means tracked
+   * files only. Missing in snapshots saved by older versions, which always
+   * included them.
+   */
+  untracked?: boolean
 }
 
 /** The undo/redo actions currently available. */

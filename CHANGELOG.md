@@ -16,6 +16,7 @@ All notable changes to Trellis are listed here. The format follows
 ### Changed
 
 - While the Trellis window is minimised or hidden, it doesn't refresh or fetch in the background; it catches up as soon as you bring it back. While another app is in front, it refreshes a little less often.
+- Pulls, checkouts, merges, rebases and resets are quicker in repositories with untracked files: Trellis no longer copies untracked files into `.git` for undo before them, since git never touches untracked files in those. Discarding still saves them first, so a discarded new file can be brought back with undo.
 - Background fetches no longer start git's housekeeping (`gc` / maintenance) afterwards, which could keep the disk busy on big repositories. Fetches you start yourself still do.
 
 ## [0.11.0] - 2026-12-02

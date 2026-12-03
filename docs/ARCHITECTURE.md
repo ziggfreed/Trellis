@@ -113,7 +113,7 @@ The UI asks for a file's diff (`repo:getFilePatch`), the user selects lines, `bu
 
 Every write handler wraps its git call in `recorded(path, label, worktree, task)` (`main/ipc/write-handlers.ts`), which uses `recordOperation` from `packages/git/src/oplog.ts`:
 
-1. Before the operation, `createSnapshot` saves HEAD, local branches and tags, the index (as a tree) and, if the operation can change files, the working tree (as a tree, via a temporary index). These are ordinary git objects, so unchanged files cost nothing.
+1. Before the operation, `createSnapshot` saves HEAD, local branches and tags, the index (as a tree) and, if the operation can change files, the working tree (as a tree, via a temporary index). These are ordinary git objects, so unchanged files cost nothing. Untracked files are only saved for operations that can delete them (discard, stash and switch, plugin commands: `recorded(..., 'untracked', ...)`); git leaves them alone in checkouts, merges, pulls and resets, and copying them into `.git` was the slowest part of a snapshot. The snapshot of the current state taken before an undo or redo includes untracked files only if the target did (`snapshotOptionsFor`), since restoring deletes files that are in the current snapshot but not the target.
 2. After it, the new positions of HEAD and the refs are recorded.
 3. Undo computes which refs the operation changed, checks nobody changed them since (`planRefChanges`), and restores the snapshot. Redo does the reverse.
 

@@ -6,6 +6,7 @@ import {
   checkoutBranch,
   commit,
   compactEntry,
+  createSnapshot,
   createBranch,
   deleteBranch,
   discardFiles,
@@ -18,6 +19,7 @@ import {
   recordOperation,
   redo,
   reset,
+  runGit,
   stageFiles,
   undo,
 } from '../src'
@@ -39,6 +41,11 @@ const read = (r: TempRepo, file: string) => readFile(join(r.path, file), 'utf8')
 const statusOf = async (r: TempRepo) =>
   (await getStatus(r.path)).files.map((f) => [f.path, f.staged, f.unstaged])
 const headSha = async (r: TempRepo) => (await r.git('rev-parse', 'HEAD')).trim()
+/** The files tree saved by the newest undo entry. */
+const worktreeTree = async (r: TempRepo) => {
+  const log = JSON.parse(await read(r, '.git/trellis/oplog.json'))
+  return log.entries.at(-1).before.worktreeTree as string
+}
 
 /** Shorthand for recording an operation. */
 const op = <T>(r: TempRepo, label: string, worktree: boolean, run: () => Promise<T>) =>
@@ -76,7 +83,8 @@ describe('undo and redo', () => {
     const r = await setup()
     await r.write('a.txt', 'precious edit\n')
     await r.write('notes/new.txt', 'untracked work\n')
-    await op(r, 'Discard', true, () =>
+    // Discarding can delete untracked files, so it saves them (see write-handlers.ts).
+    await recordOperation(r.path, 'Discard', { worktree: true, untracked: true }, () =>
       discardFiles(r.path, [
         { path: 'a.txt', untracked: false },
         { path: 'notes/new.txt', untracked: true },
@@ -108,6 +116,56 @@ describe('undo and redo', () => {
     expect(await getHead(r.path)).toMatchObject({ kind: 'branch', name: 'main' })
     expect(existsSync(join(r.path, 'other.txt'))).toBe(false)
     expect(await statusOf(r)).toEqual([])
+  })
+
+  it('leaves untracked files alone, and out of the snapshot, unless asked', async () => {
+    const r = await setup()
+    await createBranch(r.path, 'other', { checkout: true })
+    await r.write('other.txt', 'only on other\n')
+    await r.commit('other work')
+    await checkoutBranch(r.path, 'main')
+    await r.write('a.txt', 'edited\n')
+    await r.write('scratch/data.bin', 'untracked\n')
+
+    // Discarding with a snapshot that leaves untracked files out: the edit
+    // to the tracked file is saved, the untracked file isn't.
+    await op(r, 'Discard a', true, () =>
+      discardFiles(r.path, [{ path: 'a.txt', untracked: false }]),
+    )
+    const saved = await r.git('ls-tree', '-r', '--name-only', await worktreeTree(r))
+    expect(saved.split('\n').filter(Boolean)).toEqual(['a.txt'])
+    // ...and wasn't copied into .git at all.
+    const untrackedBlob = (await r.git('hash-object', 'scratch/data.bin')).trim()
+    await expect(r.git('cat-file', '-e', untrackedBlob)).rejects.toThrow()
+
+    // An untracked file made after a checkout survives undoing it.
+    await op(r, 'Check out other', true, () => checkoutBranch(r.path, 'other'))
+    await r.write('scratch/later.txt', 'made after the checkout\n')
+    await undo(r.path)
+    expect(await getHead(r.path)).toMatchObject({ kind: 'branch', name: 'main' })
+    expect(existsSync(join(r.path, 'other.txt'))).toBe(false)
+    expect(await read(r, 'scratch/data.bin')).toBe('untracked\n')
+    expect(await read(r, 'scratch/later.txt')).toBe('made after the checkout\n')
+    await undo(r.path)
+    expect(await read(r, 'a.txt')).toBe('edited\n')
+    await redo(r.path)
+    expect(await read(r, 'a.txt')).toBe('one\n')
+    expect(await read(r, 'scratch/data.bin')).toBe('untracked\n')
+  })
+
+  it('still includes untracked files in snapshots when there are conflicts', async () => {
+    const r = await setup()
+    await r.write('new.txt', 'untracked\n')
+    // An unmerged index entry, as left by a stash pop that conflicted.
+    const blob = (await r.git('hash-object', '-w', 'a.txt')).trim()
+    await runGit(['update-index', '--index-info'], {
+      cwd: r.path,
+      stdin: `100644 ${blob} 1\ta.txt\n100644 ${blob} 2\ta.txt\n100644 ${blob} 3\ta.txt\n`,
+    })
+    const snapshot = await createSnapshot(r.path, { worktree: true })
+    const saved = await r.git('ls-tree', '-r', '--name-only', snapshot.worktreeTree!)
+    // Never an empty tree, which restoring would turn into deleting every file.
+    expect(saved.split('\n').filter(Boolean)).toEqual(['a.txt', 'new.txt'])
   })
 
   it('undoes creating and deleting branches', async () => {

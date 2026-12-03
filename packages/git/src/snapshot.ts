@@ -5,15 +5,17 @@
  *   - HEAD: which branch is checked out (or which commit, if detached)
  *   - local branches and tags: which commit each points at
  *   - the index (staging area), saved as a git tree object
- *   - optionally the working tree, saved as a tree object too
+ *   - optionally the working tree, saved as a tree object too: tracked
+ *     files only, or untracked files as well for the few operations that
+ *     can delete them (see `createSnapshot`)
  *
  * Saving trees uses git's own object database, so a snapshot costs almost
  * nothing for files that haven't changed (git stores each file version once).
  *
  * To snapshot the working tree without disturbing the real index, we copy
- * the index to a temporary file, point GIT_INDEX_FILE at it, `git add -A`
- * everything (untracked files included, ignored files excluded), and write
- * that as a tree. Copying the real index first makes this fast: git only
+ * the index to a temporary file, point GIT_INDEX_FILE at it, `git add -u`
+ * (tracked files) or `git add -A` (untracked too; ignored files never), and
+ * write that as a tree. Copying the real index first makes this fast: git only
  * re-reads files whose size or timestamp changed.
  *
  * NOT included: remote branches (undoing a fetch makes no sense), stashes
@@ -69,18 +71,24 @@ async function writeIndexTree(repoPath: string): Promise<string | null> {
   return result.exitCode === 0 ? result.stdout.trim() : null
 }
 
-/** Save every non-ignored file in the working tree as a tree, without touching the real index. */
-async function writeWorktreeTree(repoPath: string): Promise<string> {
+/**
+ * Save the working tree as a tree, without touching the real index: the
+ * tracked files, plus every non-ignored untracked file if `untracked`.
+ */
+async function writeWorktreeTree(repoPath: string, untracked: boolean): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'trellis-snapshot-'))
   const tempIndex = join(dir, 'index')
   try {
     const realIndex = await indexPath(repoPath)
     if (existsSync(realIndex)) await copyFile(realIndex, tempIndex)
     const env = { GIT_INDEX_FILE: tempIndex }
-    // If the copied index has conflict entries, start from an empty index instead.
+    // If the copied index has conflict entries, start from an empty index
+    // instead. Then nothing counts as tracked, so add everything: `add -u`
+    // would save an empty tree, and restoring that would delete every file.
     const unmerged = await runGit(['ls-files', '--unmerged'], { cwd: repoPath, env })
-    if (unmerged.stdout.trim()) await unlink(tempIndex)
-    await runGit(['add', '-A', '--', '.'], { cwd: repoPath, env })
+    const fromEmpty = unmerged.stdout.trim() !== ''
+    if (fromEmpty) await unlink(tempIndex)
+    await runGit(['add', untracked || fromEmpty ? '-A' : '-u', '--', '.'], { cwd: repoPath, env })
     const { stdout } = await runGit(['write-tree'], { cwd: repoPath, env })
     return stdout.trim()
   } finally {
@@ -88,18 +96,48 @@ async function writeWorktreeTree(repoPath: string): Promise<string> {
   }
 }
 
-/** Record the current state. Include the working tree if the next operation may change files. */
+/**
+ * Record the current state. `worktree`: also save the files, because the
+ * next operation may change them. `untracked`: save untracked files too.
+ *
+ * WHY untracked files are optional: git never deletes or changes them in a
+ * checkout, merge, pull, rebase or reset, so saving them first is wasted
+ * work, and the slowest part: every untracked file (a large dataset or
+ * build output missing from .gitignore) is read, compressed and stored in
+ * .git each time. Only operations that can delete them (discarding,
+ * stashing them away, plugin commands) ask for them. Leaving them out also
+ * means undo leaves untracked files alone.
+ */
 export async function createSnapshot(
   repoPath: string,
-  options: { worktree: boolean },
+  options: { worktree: boolean; untracked?: boolean },
 ): Promise<Snapshot> {
+  const untracked = options.untracked === true
   const [head, refs, indexTree, worktreeTree] = await Promise.all([
     readHead(repoPath),
     readRefs(repoPath),
     writeIndexTree(repoPath),
-    options.worktree ? writeWorktreeTree(repoPath) : Promise.resolve(null),
+    options.worktree ? writeWorktreeTree(repoPath, untracked) : Promise.resolve(null),
   ])
-  return { time: Date.now(), head, refs, indexTree, worktreeTree }
+  return {
+    time: Date.now(),
+    head,
+    refs,
+    indexTree,
+    worktreeTree,
+    ...(worktreeTree ? { untracked } : {}),
+  }
+}
+
+/**
+ * The snapshot options that match `target`, for the snapshot of the current
+ * state taken before restoring it. They must agree on untracked files:
+ * restoring deletes files that are in the current snapshot but not in the
+ * target, so an untracked file only in the current one would be deleted.
+ * Older snapshots don't say, and always included untracked files.
+ */
+export function snapshotOptionsFor(target: Snapshot): { worktree: boolean; untracked: boolean } {
+  return { worktree: target.worktreeTree !== null, untracked: target.untracked !== false }
 }
 
 /** Stop a merge/rebase/cherry-pick/revert in progress, so state can be restored cleanly. */

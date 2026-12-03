@@ -28,7 +28,7 @@ import { dirname } from 'node:path'
 import { GitError } from './run-git'
 import { gitPath } from './git-paths'
 import { getRepoOperation } from './repo-state'
-import { createSnapshot, restoreSnapshot } from './snapshot'
+import { createSnapshot, restoreSnapshot, snapshotOptionsFor } from './snapshot'
 import type { Snapshot, SnapshotHead, UndoState } from './types'
 
 const MAX_ENTRIES = 50
@@ -161,17 +161,23 @@ export function planRefChanges(
  * `worktree`: true if the operation may change files (checkout, discard,
  * merge...), so the files are snapshotted too. Not needed for operations
  * that only change the index or refs (stage, commit, create branch...).
+ * `untracked`: with `worktree`, save untracked files too, for operations
+ * that can delete them (discard, stash them away). Others leave them alone,
+ * so skipping them saves time (see createSnapshot).
  * `indexOnly`: true if the operation can only change the index (staging),
  * which saves re-reading HEAD and the branches afterwards.
  */
 export async function recordOperation<T>(
   repoPath: string,
   label: string,
-  options: { worktree: boolean; indexOnly?: boolean },
+  options: { worktree: boolean; untracked?: boolean; indexOnly?: boolean },
   operation: () => Promise<T>,
 ): Promise<T> {
   if ((await getRepoOperation(repoPath)) !== null) return operation()
-  const before = await createSnapshot(repoPath, { worktree: options.worktree })
+  const before = await createSnapshot(repoPath, {
+    worktree: options.worktree,
+    untracked: options.untracked === true,
+  })
   const result = await operation()
   // Afterwards only HEAD and the branches are recorded (to check nothing
   // else moved them before an undo). An operation that only changes the
@@ -220,7 +226,7 @@ export async function undo(repoPath: string): Promise<string | null> {
   const log = await load(repoPath)
   const entry = log.entries[log.position - 1]
   if (!entry) return null
-  const current = await createSnapshot(repoPath, { worktree: entry.before.worktreeTree !== null })
+  const current = await createSnapshot(repoPath, snapshotOptionsFor(entry.before))
   const { refs, head } = planRefChanges(current, entry.applied, entry.before)
   await restoreSnapshot(repoPath, { ...entry.before, refs, head }, current)
   entry.undone = { ...current, refs: {} } // see compactEntry
@@ -235,7 +241,7 @@ export async function redo(repoPath: string): Promise<string | null> {
   const entry = log.entries[log.position]
   if (!entry?.undone) return null
   const target = entry.undone
-  const current = await createSnapshot(repoPath, { worktree: target.worktreeTree !== null })
+  const current = await createSnapshot(repoPath, snapshotOptionsFor(target))
   const { refs, head } = planRefChanges(current, entry.before, entry.applied)
   await restoreSnapshot(repoPath, { ...target, refs, head }, current)
   log.position++
