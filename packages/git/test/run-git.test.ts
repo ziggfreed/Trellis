@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { GitError, errorDetail, onGitCommand, runGit } from '../src'
+import { GitError, errorDetail, onGitCommand, runGit, runningGitProcesses, spawnGit } from '../src'
 import { createTempRepo, type TempRepo } from './helpers'
 
 let repo: TempRepo | undefined
@@ -74,6 +74,37 @@ describe('runGit', () => {
     })
     expect(stdout.trim()).toBe('done')
     expect(Date.now() - started).toBeLessThan(3000)
+  })
+
+  it('counts the git processes still running', async () => {
+    repo = await createTempRepo()
+    const before = runningGitProcesses()
+    // `cat-file --batch` waits for input, so it keeps running until stopped.
+    const child = spawnGit(['cat-file', '--batch'], { cwd: repo.path })
+    const pending = runGit(['cat-file', '--batch'], { cwd: repo.path, stdin: 'HEAD\n' })
+    expect(runningGitProcesses()).toBe(before + 2)
+    await pending
+    expect(runningGitProcesses()).toBe(before + 1)
+    const exited = new Promise((resolve) => child.once('exit', resolve))
+    child.kill()
+    await exited
+    expect(runningGitProcesses()).toBe(before)
+  })
+
+  it('stops a running command when cancelled', async () => {
+    repo = await createTempRepo()
+    const controller = new AbortController()
+    const before = runningGitProcesses()
+    // A command that takes 30 seconds unless stopped.
+    const pending = runGit(['-c', 'alias.wait=!sleep 30', 'wait'], {
+      cwd: repo.path,
+      signal: controller.signal,
+    })
+    setTimeout(() => controller.abort(), 100)
+    const started = Date.now()
+    await expect(pending).rejects.toThrow()
+    expect(Date.now() - started).toBeLessThan(5000)
+    expect(runningGitProcesses()).toBe(before)
   })
 
   it('can be cancelled with an AbortSignal', async () => {

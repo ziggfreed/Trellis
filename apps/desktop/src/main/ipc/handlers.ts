@@ -32,6 +32,7 @@ import { buildDiagnostics } from '../services/diagnostics'
 import { onBusy } from '../services/repo-queue'
 import { AutoFetcher } from '../services/auto-fetch'
 import type { Activity } from '../services/refresh-scheduler'
+import { ActivityTracker } from '../services/activity-tracker'
 import { openEditor, openTerminal } from '../services/external-apps'
 import { AskpassServer } from '../services/askpass'
 import { askUser, cancelAllPrompts } from '../services/auth-prompts'
@@ -365,6 +366,12 @@ export interface IpcServices {
    * slows down when it's behind other apps and stops while it's hidden.
    */
   setActivity: (activity: Activity) => void
+  /** Write a line to the diagnostics log (app-log.ts). */
+  log: (message: string) => void
+  /** The computer is going to sleep: pause background work (see activity-tracker.ts). */
+  suspend: () => void
+  /** The computer woke up: resume background work once it has settled. */
+  resume: () => void
   dispose: () => void
 }
 
@@ -391,6 +398,7 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     },
     {
       filterIgnored: (path, files) => git.ignoredPaths(path, files),
+      log: (message) => appLog.warn(message),
       // Something keeps changing this repository; worth knowing in a bug report.
       onBurst: (path, count) =>
         appLog.warn(
@@ -434,6 +442,21 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
   const autoFetcher = new AutoFetcher(
     () => watcher.watchedPaths,
     (path) => watcher.notify(path, 'all'),
+    (message) => appLog.warn(message),
+  )
+  const activity = new ActivityTracker(
+    (current) => {
+      watcher.setActivity(current)
+      autoFetcher.setPaused(current === 'hidden')
+    },
+    () => {
+      // File watching may have quietly stopped while asleep: start it afresh.
+      watcher.restart()
+      appLog.info(
+        `Resumed after sleep: ${git.runningGitProcesses()} git processes running, ` +
+          `${watcher.watchedPaths.length} repositories open, file watcher ${watcher.state}`,
+      )
+    },
   )
   autoFetcher.configure(settings.get().autoFetchMinutes)
 
@@ -466,11 +489,17 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
 
   return {
     watcher,
-    setActivity: (activity) => {
-      watcher.setActivity(activity)
-      autoFetcher.setPaused(activity === 'hidden')
+    setActivity: (current) => activity.setWindow(current),
+    log: (message) => appLog.warn(message),
+    suspend: () => {
+      appLog.info(
+        `Going to sleep: ${git.runningGitProcesses()} git processes running, file watcher ${watcher.state}`,
+      )
+      activity.suspend()
     },
+    resume: () => activity.resume(),
     dispose: () => {
+      activity.dispose()
       void plugins.manager.dispose()
       plugins.dispose()
       ai.dispose()

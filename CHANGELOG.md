@@ -13,6 +13,13 @@ All notable changes to Trellis are listed here. The format follows
 - Opening, undoing or redoing in a repository with many tags or branches no longer briefly freezes the app: the undo history only stores the branches and tags each operation moved, so it stays a few kilobytes instead of growing to megabytes.
 - The Changes view stays quick with thousands of changed files: each list shows the first 500, with **Show all** for the rest.
 
+- **Trellis could get stuck after the computer woke from sleep**, slowing the computer down and refusing to close. Fixes:
+  - If the file watcher keeps stopping, Trellis now waits longer between restarts and gives up after several tries, instead of starting a new one every 2 seconds forever.
+  - While the computer sleeps, Trellis pauses its background work. After waking, it waits 30 seconds, then starts file watching afresh.
+  - Background fetches no longer wait for a Git Credential Manager sign-in window nobody can see, and they stop after 2 minutes. On Windows, cancelling or stopping a git command now also ends the helpers it started.
+  - A window that doesn't respond still closes about 5 seconds after you close it, and quitting can't hang.
+  - The diagnostics log now records file watcher restarts, sleeping and waking (with how many git processes are running), stopped background fetches and forced closes.
+
 ### Changed
 
 - While the Trellis window is minimised or hidden, it doesn't refresh or fetch in the background; it catches up as soon as you bring it back. While another app is in front, it refreshes a little less often.

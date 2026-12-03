@@ -41,6 +41,8 @@ Trellis refreshes a repository when its files change, and each refresh runs git.
 - Folders that change all the time (build output, caches, logs) should be in `.gitignore`; then Trellis ignores them.
 - Close tabs you're not using: Trellis only watches open repositories.
 
+Trellis pauses its background work while the computer sleeps and resumes 30 seconds after it wakes. If a Trellis window ever stops responding, it still closes a few seconds after you close it.
+
 ## A plugin misbehaves
 
 Turn it off in **Settings → Plugins**. Errors are shown under the plugin. See [Using plugins](Using-Plugins#when-a-plugin-misbehaves).

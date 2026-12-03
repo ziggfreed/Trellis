@@ -2,7 +2,8 @@
  * Keeping Trellis light on the computer: no refreshing while the window is
  * hidden (catching up once it's shown again), no refreshing when only
  * gitignored files change, and a Changes list with thousands of files
- * showing only the first few hundred until asked.
+ * showing only the first few hundred until asked. Also: the window closes
+ * even when its UI is stuck.
  */
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { cleanupTempDirs, createRepo, launch, openRepo } from './helpers'
@@ -94,4 +95,20 @@ test('shows the first 500 changed files, and the rest on request', async () => {
   await unstaged(window).getByRole('button', { name: 'Show all' }).click()
   await expect(rows).toHaveCount(600)
   await app.close()
+})
+
+test('closes even when the UI is stuck', async () => {
+  const { app, window } = await launch()
+  await expect(window.getByRole('button', { name: 'Open repository' }).first()).toBeVisible()
+  const closed = new Promise<void>((resolve) => app.process().once('exit', () => resolve()))
+  // Freeze the UI with an endless loop, then click the window's close button.
+  await app.evaluate(({ BrowserWindow }) => {
+    const [win] = BrowserWindow.getAllWindows()
+    void win?.webContents.executeJavaScript('for (;;) {}')
+    setTimeout(() => win?.close(), 500)
+  })
+  const started = Date.now()
+  await closed
+  // Forced after FORCE_CLOSE_MS (5 s) at the latest, rather than never.
+  expect(Date.now() - started).toBeLessThan(15_000)
 })

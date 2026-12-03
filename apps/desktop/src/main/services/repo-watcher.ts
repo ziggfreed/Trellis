@@ -11,6 +11,10 @@
  * When to report is decided by RefreshScheduler (refresh-scheduler.ts):
  * debounced, rate limited, paused while the window is hidden, and skipped
  * when only gitignored files changed.
+ *
+ * If the watcher process exits, it's restarted with growing waits, and
+ * not at all after repeated failures (restart-policy.ts); `restart()`
+ * starts it afresh, e.g. after the computer wakes from sleep.
  */
 import { utilityProcess, type UtilityProcess } from 'electron'
 import watcherProcessPath from './watcher-process?modulePath'
@@ -18,11 +22,17 @@ import { classifyChange } from './classify-change'
 import type { SetWatchedMessage, WatcherMessage } from './watcher-protocol'
 import { refsFingerprint } from './repo-fingerprint'
 import { RefreshScheduler, type Activity, type RefreshSchedulerOptions } from './refresh-scheduler'
-
-/** If the watcher process dies, wait this long before starting a new one. */
-const RESTART_DELAY_MS = 2000
+import { RestartPolicy } from './restart-policy'
 
 type ChangeListener = (repoPath: string, scope: 'status' | 'all') => void
+
+export interface RepoWatcherOptions extends Pick<
+  RefreshSchedulerOptions,
+  'filterIgnored' | 'onBurst'
+> {
+  /** Where problems go (the diagnostics log), so bug reports show them. */
+  log?: (message: string) => void
+}
 
 export class RepoWatcher {
   private child: UtilityProcess | null = null
@@ -31,12 +41,17 @@ export class RepoWatcher {
   /** Fingerprint of each newly watched repo's refs, taken when watching started. */
   private readonly startFingerprints = new Map<string, Promise<string | null>>()
   private disposed = false
+  private readonly restarts = new RestartPolicy()
+  /** Waiting to restart the watcher process after it exited. */
+  private restartTimer: NodeJS.Timeout | null = null
+  /** The watcher process kept exiting, so we stopped restarting it. */
+  private gaveUp = false
+  private readonly log: (message: string) => void
 
-  constructor(
-    onChange: ChangeListener,
-    options: Pick<RefreshSchedulerOptions, 'filterIgnored' | 'onBurst'> = {},
-  ) {
-    this.scheduler = new RefreshScheduler({ ...options, emit: onChange })
+  constructor(onChange: ChangeListener, options: RepoWatcherOptions = {}) {
+    const { log, ...schedulerOptions } = options
+    this.log = log ?? ((message) => console.warn(message))
+    this.scheduler = new RefreshScheduler({ ...schedulerOptions, emit: onChange })
   }
 
   /** Watch exactly these repositories: start new ones, stop removed ones. */
@@ -78,16 +93,53 @@ export class RepoWatcher {
     this.scheduler.setActivity(activity)
   }
 
+  /** For the diagnostics log: is the watcher process running, waiting to restart, or given up? */
+  get state(): 'running' | 'stopped' | 'restarting' | 'gave up' {
+    if (this.gaveUp) return 'gave up'
+    if (this.restartTimer) return 'restarting'
+    return this.child ? 'running' : 'stopped'
+  }
+
+  /**
+   * Start the watcher process afresh, even if it had given up. Used after
+   * the computer wakes from sleep, when file watching on Windows may have
+   * stopped working without telling us. Each repository's refs are
+   * fingerprinted first, so its refresh once watching is ready only
+   * reloads everything if branches moved meanwhile (see onReady).
+   */
+  restart(): void {
+    if (this.disposed) return
+    this.gaveUp = false
+    this.restarts.reset()
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
+    const old = this.child
+    this.child = null // so its exit isn't counted as a failure
+    old?.kill()
+    if (!this.watched.length) return
+    for (const path of this.watched) {
+      this.startFingerprints.set(
+        path,
+        refsFingerprint(path).catch(() => null),
+      )
+    }
+    this.send({ type: 'set', paths: this.watched })
+  }
+
   /** Stop watching everything (call before the app quits). */
   dispose(): void {
     this.disposed = true
     this.scheduler.dispose()
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
     this.child?.kill()
     this.child = null
   }
 
   private send(message: SetWatchedMessage): void {
-    if (this.disposed) return
+    // While waiting to restart (or after giving up), the new list is kept in
+    // `watched` and sent when the process starts again.
+    if (this.disposed || this.restartTimer || this.gaveUp) return
     if (!this.child) this.start()
     this.child?.postMessage(message)
   }
@@ -96,22 +148,38 @@ export class RepoWatcher {
     const child = utilityProcess.fork(watcherProcessPath, [], {
       serviceName: 'Trellis file watcher',
     })
+    this.restarts.started()
     child.on('message', (message: WatcherMessage) => this.handle(message))
-    child.on('exit', () => {
+    child.on('exit', (code) => {
       if (this.child !== child) return
       this.child = null
+      if (this.disposed) return
       // Watching is a convenience: the app still works (and refreshes on
-      // window focus) without it. Try again shortly.
-      if (!this.disposed && this.watched.length) {
-        setTimeout(() => this.send({ type: 'set', paths: this.watched }), RESTART_DELAY_MS)
+      // window focus) without it. Try again, waiting longer each time it
+      // fails, and stop if it keeps failing (see restart-policy.ts).
+      const delay = this.restarts.exited()
+      if (delay === null) {
+        this.gaveUp = true
+        this.log(
+          `The file watcher stopped ${this.restarts.exitsInARow} times in a row (last exit code ${code}); ` +
+            'not restarting it. Trellis will refresh when its window gets focus.',
+        )
+        return
       }
+      this.log(
+        `The file watcher stopped (exit code ${code}); restarting it in ${Math.round(delay / 1000)} s.`,
+      )
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = null
+        if (this.watched.length) this.send({ type: 'set', paths: this.watched })
+      }, delay)
     })
     this.child = child
   }
 
   private handle(message: WatcherMessage): void {
     if (message.type === 'error') {
-      console.warn(`Could not watch ${message.repoPath}: ${message.message}`)
+      this.log(`Could not watch ${message.repoPath}: ${message.message}`)
       return
     }
     if (!this.watched.includes(message.repoPath)) return
