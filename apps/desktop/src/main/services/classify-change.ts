@@ -30,6 +30,14 @@ export function classifyChange(relativePath: string): ChangeScope {
   if (inside.startsWith('objects/') || inside.startsWith('logs/')) return null
   // Trellis's own undo log, written after every operation; refreshing for it would be wasted work.
   if (inside.startsWith('trellis/')) return null
+  // Git's built-in file monitor (core.fsmonitor=true, common on Windows and
+  // macOS) creates and deletes a "cookie" file in fsmonitor--daemon/cookies/
+  // for every command that reads the index, such as the `git status` we run
+  // when refreshing. Reacting to those made a refresh trigger the next one,
+  // forever, which kept git running non-stop and could slow a whole laptop
+  // to a crawl. They never mean anything changed. (The .ipc file is the
+  // daemon's socket on macOS.)
+  if (inside.startsWith('fsmonitor--daemon') || inside.endsWith('.ipc')) return null
   // The index tracks what's staged.
   if (inside === 'index') return 'status'
   // HEAD, refs, packed-refs, stash, MERGE_HEAD, FETCH_HEAD... all affect history or branches.

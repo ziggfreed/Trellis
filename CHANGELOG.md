@@ -6,6 +6,18 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Trellis could slow the whole computer down**, even making the mouse stutter, when git's built-in file monitor was turned on (`core.fsmonitor=true`, an option in the Git for Windows installer). That monitor writes a small file inside `.git` every time git checks for changes, and Trellis took each one as a reason to refresh, which ran git again, without end. Trellis now ignores those files.
+- Trellis no longer refreshes when only gitignored files change (build output, editor caches, logs, `node_modules` at any depth), and refreshes each repository at most about once a second however fast its files change. A repository that keeps changing non-stop is refreshed every 10 seconds instead, and noted in the diagnostics log.
+- Opening, undoing or redoing in a repository with many tags or branches no longer briefly freezes the app: the undo history only stores the branches and tags each operation moved, so it stays a few kilobytes instead of growing to megabytes.
+- The Changes view stays quick with thousands of changed files: each list shows the first 500, with **Show all** for the rest.
+
+### Changed
+
+- While the Trellis window is minimised or hidden, it doesn't refresh or fetch in the background; it catches up as soon as you bring it back. While another app is in front, it refreshes a little less often.
+- Background fetches no longer start git's housekeeping (`gc` / maintenance) afterwards, which could keep the disk busy on big repositories. Fetches you start yourself still do.
+
 ## [0.11.0] - 2026-12-02
 
 ### Added

@@ -8,35 +8,36 @@
  * tells it which folders to watch, and turns the changed paths it reports
  * into "refresh" events.
  *
- * Events are debounced: a single `git checkout` can touch thousands of files,
- * so we wait until things are quiet for DEBOUNCE_MS before reporting once.
+ * When to report is decided by RefreshScheduler (refresh-scheduler.ts):
+ * debounced, rate limited, paused while the window is hidden, and skipped
+ * when only gitignored files changed.
  */
 import { utilityProcess, type UtilityProcess } from 'electron'
 import watcherProcessPath from './watcher-process?modulePath'
-import { classifyChange, mergeScopes, type ChangeScope } from './classify-change'
+import { classifyChange } from './classify-change'
 import type { SetWatchedMessage, WatcherMessage } from './watcher-protocol'
 import { refsFingerprint } from './repo-fingerprint'
+import { RefreshScheduler, type Activity, type RefreshSchedulerOptions } from './refresh-scheduler'
 
-const DEBOUNCE_MS = 300
 /** If the watcher process dies, wait this long before starting a new one. */
 const RESTART_DELAY_MS = 2000
 
 type ChangeListener = (repoPath: string, scope: 'status' | 'all') => void
 
-interface PendingChanges {
-  scope: ChangeScope
-  timer: NodeJS.Timeout | null
-}
-
 export class RepoWatcher {
   private child: UtilityProcess | null = null
   private watched: string[] = []
-  private readonly pending = new Map<string, PendingChanges>()
+  private readonly scheduler: RefreshScheduler
   /** Fingerprint of each newly watched repo's refs, taken when watching started. */
   private readonly startFingerprints = new Map<string, Promise<string | null>>()
   private disposed = false
 
-  constructor(private readonly onChange: ChangeListener) {}
+  constructor(
+    onChange: ChangeListener,
+    options: Pick<RefreshSchedulerOptions, 'filterIgnored' | 'onBurst'> = {},
+  ) {
+    this.scheduler = new RefreshScheduler({ ...options, emit: onChange })
+  }
 
   /** Watch exactly these repositories: start new ones, stop removed ones. */
   setWatched(paths: string[]): void {
@@ -50,10 +51,10 @@ export class RepoWatcher {
     for (const path of this.startFingerprints.keys()) {
       if (!paths.includes(path)) this.startFingerprints.delete(path)
     }
-    this.watched = [...paths]
-    for (const path of this.pending.keys()) {
-      if (!paths.includes(path)) this.clearPending(path)
+    for (const path of this.watched) {
+      if (!paths.includes(path)) this.scheduler.forget(path)
     }
+    this.watched = [...paths]
     if (paths.length === 0 && !this.child) return
     this.send({ type: 'set', paths: this.watched })
   }
@@ -63,10 +64,24 @@ export class RepoWatcher {
     return [...this.watched]
   }
 
+  /**
+   * Ask for a refresh of a watched repository from outside the watcher
+   * (e.g. after a background fetch), with the same rate limiting and
+   * pausing as file changes.
+   */
+  notify(repoPath: string, scope: 'status' | 'all'): void {
+    if (this.watched.includes(repoPath)) this.scheduler.add(repoPath, scope, null)
+  }
+
+  /** How visible the app is; refreshes slow down in the background and stop while hidden. */
+  setActivity(activity: Activity): void {
+    this.scheduler.setActivity(activity)
+  }
+
   /** Stop watching everything (call before the app quits). */
   dispose(): void {
     this.disposed = true
-    for (const path of [...this.pending.keys()]) this.clearPending(path)
+    this.scheduler.dispose()
     this.child?.kill()
     this.child = null
   }
@@ -104,9 +119,20 @@ export class RepoWatcher {
       void this.onReady(message.repoPath)
       return
     }
-    let scope: ChangeScope = null
-    for (const path of message.paths) scope = mergeScopes(scope, classifyChange(path))
-    if (scope) this.schedule(message.repoPath, scope)
+    // Working-tree files are passed on by path, so the scheduler can skip
+    // the refresh if git ignores them all; .git changes always refresh.
+    const files: string[] = []
+    let refs = false
+    for (const path of message.paths) {
+      const scope = classifyChange(path)
+      if (scope === 'all') refs = true
+      else if (scope === 'status') {
+        if (path.startsWith('.git/')) this.scheduler.add(message.repoPath, 'status', null)
+        else files.push(path)
+      }
+    }
+    if (refs) this.scheduler.add(message.repoPath, 'all', null)
+    else if (files.length) this.scheduler.add(message.repoPath, 'status', files)
   }
 
   /**
@@ -123,23 +149,6 @@ export class RepoWatcher {
     const before = start ? await start : null
     const now = before === null ? null : await refsFingerprint(repoPath).catch(() => null)
     if (!this.watched.includes(repoPath)) return
-    this.onChange(repoPath, before !== null && before === now ? 'status' : 'all')
-  }
-
-  private schedule(repoPath: string, scope: ChangeScope): void {
-    const entry = this.pending.get(repoPath) ?? { scope: null, timer: null }
-    entry.scope = mergeScopes(entry.scope, scope)
-    if (entry.timer) clearTimeout(entry.timer)
-    entry.timer = setTimeout(() => {
-      this.pending.delete(repoPath)
-      if (entry.scope) this.onChange(repoPath, entry.scope)
-    }, DEBOUNCE_MS)
-    this.pending.set(repoPath, entry)
-  }
-
-  private clearPending(repoPath: string): void {
-    const entry = this.pending.get(repoPath)
-    if (entry?.timer) clearTimeout(entry.timer)
-    this.pending.delete(repoPath)
+    this.scheduler.add(repoPath, before !== null && before === now ? 'status' : 'all', null)
   }
 }

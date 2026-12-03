@@ -8,7 +8,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, shell, nativeTheme } from 'electron'
-import { registerIpcHandlers } from './ipc/handlers'
+import { registerIpcHandlers, type IpcServices } from './ipc/handlers'
 import { SettingsStore } from './services/settings-store'
 import { keepLogReaders } from './services/log-cache'
 
@@ -31,7 +31,32 @@ function appIconPath(): string | undefined {
   return existsSync(path) ? path : undefined
 }
 
-function createWindow(): BrowserWindow {
+/**
+ * Keep background work in step with whether anyone can see the window:
+ * refreshes slow down while another app is in front and stop while the
+ * window is minimised or hidden (see services/refresh-scheduler.ts).
+ * Checking the window's state on every event, rather than mapping each
+ * event to a state, keeps this right whatever order the OS sends them in.
+ */
+function trackActivity(window: BrowserWindow, services: IpcServices): void {
+  const update = () => {
+    if (window.isDestroyed() || window.isMinimized() || !window.isVisible()) {
+      services.setActivity('hidden')
+    } else {
+      services.setActivity(window.isFocused() ? 'active' : 'background')
+    }
+  }
+  window.on('minimize', update)
+  window.on('restore', update)
+  window.on('hide', update)
+  window.on('show', update)
+  window.on('focus', update)
+  window.on('blur', update)
+  // On macOS the app keeps running with no window: nothing to show, so pause.
+  window.on('closed', () => services.setActivity('hidden'))
+}
+
+function createWindow(services: IpcServices): BrowserWindow {
   const icon = appIconPath()
   const window = new BrowserWindow({
     width: 1280,
@@ -54,6 +79,7 @@ function createWindow(): BrowserWindow {
   })
 
   window.once('ready-to-show', () => window.show())
+  trackActivity(window, services)
 
   // The UI blocks closing while there are unsaved edits in the Files view
   // (a "beforeunload" handler, features/files/drafts.ts). Electron then
@@ -110,11 +136,11 @@ if (!app.requestSingleInstanceLock()) {
       services.dispose()
       keepLogReaders([]) // stop any running git log processes
     })
-    createWindow()
+    createWindow(services)
 
     // macOS: re-create a window when the dock icon is clicked.
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createWindow()
+      if (BrowserWindow.getAllWindows().length === 0) createWindow(services)
     })
   })
 

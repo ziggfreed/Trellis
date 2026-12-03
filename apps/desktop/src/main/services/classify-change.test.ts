@@ -16,6 +16,10 @@ describe('classifyChange', () => {
     ['.git/objects/ab/cdef', null],
     ['.git/logs/HEAD', null],
     ['.git/trellis/oplog.json', null],
+    // Git's file monitor writes these on every `git status` (see classifyChange).
+    ['.git/fsmonitor--daemon/cookies/1234-5', null],
+    ['.git/fsmonitor--daemon/cookies', null],
+    ['.git/fsmonitor--daemon.ipc', null],
   ] as const)('%s -> %s', (path, scope) => {
     expect(classifyChange(path)).toBe(scope)
   })

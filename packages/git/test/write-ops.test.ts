@@ -312,7 +312,8 @@ describe('fetch, pull and push', () => {
     expect((await getStatus(repo.path)).branch.upstream).toBe('origin/feature')
 
     await deleteRemoteBranch(repo.path, 'origin', 'feature')
-    await fetch(repo.path, 'all')
+    // A background fetch (no housekeeping afterwards) prunes the same way.
+    await fetch(repo.path, 'all', { background: true })
     expect((await getRefs(repo.path)).some((r) => r.name === 'origin/feature')).toBe(false)
   })
 

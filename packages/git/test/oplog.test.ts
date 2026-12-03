@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   checkoutBranch,
   commit,
+  compactEntry,
   createBranch,
   deleteBranch,
   discardFiles,
@@ -232,5 +233,91 @@ describe('planRefChanges', () => {
       'refs/heads/x': 'X2',
       'refs/heads/y': 'Y',
     })
+  })
+})
+
+describe('a compact undo log', () => {
+  const head = { kind: 'branch', ref: 'refs/heads/main', unborn: false } as const
+  const snapshot = (refs: Record<string, string>) => ({
+    time: 1,
+    head,
+    refs,
+    indexTree: 'T',
+    worktreeTree: null,
+  })
+
+  it('keeps only the refs an operation changed', () => {
+    const entry = compactEntry({
+      label: 'x',
+      time: 1,
+      before: snapshot({ 'refs/heads/main': 'A', 'refs/tags/v1': 'T', 'refs/heads/gone': 'G' }),
+      applied: {
+        head,
+        refs: { 'refs/heads/main': 'B', 'refs/tags/v1': 'T', 'refs/heads/new': 'N' },
+      },
+      undone: snapshot({ 'refs/heads/main': 'B', 'refs/tags/v1': 'T' }),
+    })
+    expect(entry.before.refs).toEqual({ 'refs/heads/main': 'A', 'refs/heads/gone': 'G' })
+    expect(entry.applied.refs).toEqual({ 'refs/heads/main': 'B', 'refs/heads/new': 'N' })
+    expect(entry.undone?.refs).toEqual({})
+    expect(entry.before.indexTree).toBe('T')
+  })
+
+  it('stays small in a repository with many tags, and undo and redo still work', async () => {
+    const r = await setup()
+    for (let i = 0; i < 200; i++) await r.git('tag', `v${i}`)
+    await createBranch(r.path, 'side')
+    await op(r, 'Delete side', false, () => deleteBranch(r.path, 'side'))
+    await op(r, 'Create topic', false, () => createBranch(r.path, 'topic'))
+    const log = await readFile(join(r.path, '.git/trellis/oplog.json'), 'utf8')
+    expect(log).not.toContain('refs/tags/')
+    expect(log.length).toBeLessThan(2000)
+
+    await undo(r.path)
+    await undo(r.path)
+    let names = (await getRefs(r.path)).map((x) => x.name)
+    expect(names).toContain('side')
+    expect(names).not.toContain('topic')
+    await redo(r.path)
+    await redo(r.path)
+    names = (await getRefs(r.path)).map((x) => x.name)
+    expect(names).not.toContain('side')
+    expect(names).toContain('topic')
+    expect(names.filter((n) => n.startsWith('v'))).toHaveLength(200)
+  })
+
+  it('still undoes entries written by older versions, which kept every ref', async () => {
+    const r = await setup()
+    await r.git('tag', 'v1')
+    await op(r, 'Create topic', false, () => createBranch(r.path, 'topic'))
+    // Rewrite the entry the way older versions stored it.
+    const path = join(r.path, '.git/trellis/oplog.json')
+    const file = JSON.parse(await readFile(path, 'utf8'))
+    const main = (await r.git('rev-parse', 'main')).trim()
+    file.entries[0].before.refs = { 'refs/heads/main': main, 'refs/tags/v1': main }
+    file.entries[0].applied.refs = {
+      'refs/heads/main': main,
+      'refs/heads/topic': main,
+      'refs/tags/v1': main,
+    }
+    await writeFile(path, JSON.stringify(file))
+
+    expect(await undo(r.path)).toBe('Create topic')
+    const names = (await getRefs(r.path)).map((x) => x.name)
+    expect(names).not.toContain('topic')
+    expect(names).toContain('v1')
+    // Saved again in the compact form.
+    expect(await readFile(path, 'utf8')).not.toContain('refs/tags/')
+  })
+
+  it('notices every change to the log, even back-to-back undo and redo', async () => {
+    const r = await setup()
+    await op(r, 'Create a', false, () => createBranch(r.path, 'a'))
+    for (let i = 0; i < 3; i++) {
+      await undo(r.path)
+      expect(await getUndoState(r.path)).toMatchObject({ undo: null, redo: { label: 'Create a' } })
+      await redo(r.path)
+      expect(await getUndoState(r.path)).toMatchObject({ undo: { label: 'Create a' }, redo: null })
+    }
   })
 })

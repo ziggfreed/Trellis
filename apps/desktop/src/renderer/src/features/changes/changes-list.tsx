@@ -16,6 +16,9 @@
  * - Drag files (one, or the selection) from one list to the other.
  * - The swap button on the Staged header exchanges the two lists (swap.ts).
  * - Right-click a file for the same actions plus blame, history, ignore...
+ * - A list with thousands of files (often a build folder missing from
+ *   .gitignore) shows the first ROW_LIMIT, with a button for the rest:
+ *   rendering them all made the app slow on every refresh.
  */
 import { LoadingState } from '@/components/loading-state'
 import { useState } from 'react'
@@ -47,7 +50,6 @@ import { planSwap, swapChangesSomething } from './swap'
 import {
   NO_SELECTION,
   clickSelection,
-  filesForRow,
   selectedIn,
   type FileSelection,
   type ListArea,
@@ -73,10 +75,18 @@ const DRAG_TYPE: Record<ListArea, string> = {
 }
 const other = (area: ListArea): ListArea => (area === 'staged' ? 'unstaged' : 'staged')
 
+/** How many files each list shows before "Show all" (see the header comment). */
+export const ROW_LIMIT = 500
+
 export function ChangesList({ repoPath }: { repoPath: string }) {
   const { data, error } = useStatus(repoPath)
   const [view, setView] = useRepoView(repoPath)
   const [selection, setSelection] = useState<FileSelection>(NO_SELECTION)
+  /** How many files each list shows (more once "Show all" is clicked). */
+  const [shown, setShown] = useState<Record<ListArea, number>>({
+    staged: ROW_LIMIT,
+    unstaged: ROW_LIMIT,
+  })
   const layout = usePanelLayout('changes-files-layout', ['staged', 'unstaged'])
 
   if (error) return <p className="p-4 text-sm text-destructive">{error.message}</p>
@@ -95,6 +105,8 @@ export function ChangesList({ repoPath }: { repoPath: string }) {
     setSelection,
     isFocused,
     onFocus: (entry: ChangeEntry) => setView({ selectedFile: targetFor(entry) }),
+    shown,
+    showAll: (area: ListArea) => setShown((s) => ({ ...s, [area]: Infinity })),
   }
 
   /** The files of each list, top to bottom (Staged is above Unstaged). */
@@ -130,13 +142,24 @@ export function ChangesList({ repoPath }: { repoPath: string }) {
     event.preventDefault()
     if (!target) return
     setSelection(target.selection)
-    const entry = lists[targetArea].find((e) => e.path === target.path)
+    const index = lists[targetArea].findIndex((e) => e.path === target.path)
+    const entry = lists[targetArea][index]
     if (entry) setView({ selectedFile: targetFor(entry) })
-    event.currentTarget
-      .querySelector<HTMLElement>(
-        `[data-change-row="${targetArea}"][data-path="${CSS.escape(target.path)}"]`,
-      )
-      ?.focus()
+    const container = event.currentTarget
+    const focusTarget = () =>
+      container
+        .querySelector<HTMLElement>(
+          `[data-change-row="${targetArea}"][data-path="${CSS.escape(target.path)}"]`,
+        )
+        ?.focus()
+    if (index >= shown[targetArea]) {
+      // Moving past the files shown (e.g. End): show them all, then focus
+      // the row once React has rendered it.
+      setShown((s) => ({ ...s, [targetArea]: Infinity }))
+      requestAnimationFrame(focusTarget)
+    } else {
+      focusTarget()
+    }
   }
 
   return (
@@ -177,6 +200,9 @@ interface PaneProps {
   setSelection: (selection: FileSelection) => void
   isFocused: (entry: ChangeEntry) => boolean
   onFocus: (entry: ChangeEntry) => void
+  /** How many files each list shows, and a way to show all of one. */
+  shown: Record<ListArea, number>
+  showAll: (area: ListArea) => void
 }
 
 /** One of the two lists: header with buttons, then its files. */
@@ -185,7 +211,15 @@ function FileListPane(props: PaneProps) {
   const [dropping, setDropping] = useState(false)
   const ordered = entries.map((e) => e.path)
   const selected = selectedIn(selection, area, ordered)
-  const entriesFor = (paths: string[]) => entries.filter((e) => paths.includes(e.path))
+  // Sets, not arrays: with thousands of files, checking each row against a
+  // list made rendering and select-all actions take seconds.
+  const selectedSet = new Set(selected)
+  const entriesFor = (paths: string[]) => {
+    const wanted = new Set(paths)
+    return entries.filter((e) => wanted.has(e.path))
+  }
+  const visible = entries.slice(0, props.shown[area])
+  const hidden = entries.length - visible.length
   const staged = area === 'staged'
   const title = staged ? 'Staged' : 'Unstaged'
 
@@ -230,7 +264,8 @@ function FileListPane(props: PaneProps) {
     if (!raw) return
     event.preventDefault()
     const paths = JSON.parse(raw) as string[]
-    const dropped = props.otherEntries.filter((e) => paths.includes(e.path))
+    const wanted = new Set(paths)
+    const dropped = props.otherEntries.filter((e) => wanted.has(e.path))
     if (!dropped.length) return
     // The files come from the other list: stage or unstage them, and keep
     // them selected here.
@@ -321,8 +356,10 @@ function FileListPane(props: PaneProps) {
           </p>
         ) : (
           <ul>
-            {entries.map((entry) => {
-              const files = filesForRow(selection, area, entry.path, ordered)
+            {visible.map((entry) => {
+              // The same as filesForRow (file-selection.ts), without
+              // re-filtering the whole list for every row.
+              const files = selectedSet.has(entry.path) ? selected : [entry.path]
               const keep = files.length > 1
               const count = files.length > 1 ? `${files.length} files` : ''
               return (
@@ -379,6 +416,16 @@ function FileListPane(props: PaneProps) {
                 </Row>
               )
             })}
+            {hidden > 0 && (
+              <li className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
+                <span>
+                  {hidden.toLocaleString()} more {hidden === 1 ? 'file' : 'files'} not shown.
+                </span>
+                <Button size="sm" variant="outline" onClick={() => props.showAll(area)}>
+                  Show all
+                </Button>
+              </li>
+            )}
           </ul>
         )}
       </div>

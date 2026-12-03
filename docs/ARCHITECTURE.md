@@ -38,12 +38,17 @@ The main process can also **push events** to the UI (`IpcEvents` in the same fil
 file changes on disk
   └─ RepoWatcher (main/services/repo-watcher.ts, @parcel/watcher)
        └─ classifyChange(): working-tree file → "status", .git/refs etc → "all"
-            └─ debounced 300 ms → event 'repo:changed' { path, scope }
+            └─ RefreshScheduler: debounce, rate limit, pause while hidden, skip ignored files
+                 → event 'repo:changed' { path, scope }
                  └─ useRepoSync() (renderer) invalidates the TanStack Query cache
                       └─ components on screen refetch automatically
 ```
 
 The UI tells main which repos to watch (`repo:setWatched`) whenever the open tabs change. If watching fails, data still refreshes when the window regains focus.
+
+**Keeping refreshes cheap.** Each refresh runs a dozen or so git commands, so `RefreshScheduler` (`main/services/refresh-scheduler.ts`) decides when to send `repo:changed`, per repository: after 300 ms of quiet (at most 2 s), at most once a second while the window is focused (every 3 s while another app is in front), never while the window is minimised or hidden (`index.ts` reports the window's state; held changes are sent once it's shown), and every 10 s once a repository has refreshed 30 times in a minute (logged in the diagnostics log, since it means something keeps changing it). When only working-tree files changed, it asks `git check-ignore` first and skips the refresh if they're all ignored. Background fetches (`auto-fetch.ts`) go through the same scheduler and are skipped while the window is hidden.
+
+Things that change inside `.git` without meaning anything are ignored by `classifyChange`: lock files, objects, reflogs, Trellis's own undo log, and **git's file monitor cookies** (`.git/fsmonitor--daemon/`). The monitor (`core.fsmonitor=true`) writes a cookie for every `git status`, so reacting to them made each refresh cause the next one.
 
 After an action, `runAction` (`renderer/src/lib/run-action.ts`) refreshes straight away rather than waiting for the watcher. Most actions refresh everything; staging, unstaging and discarding pass `refresh: 'working-tree'` to refresh only the status, diffs and undo state. Those three also update the cached status **optimistically** before git runs (`features/changes/optimistic-status.ts`), so the file moves between the lists immediately; git's real status replaces the guess a moment later. On the main side, git folder paths are cached (`packages/git/src/git-paths.ts`) and index-only operations skip the second undo snapshot, because each git process costs noticeable time on Windows.
 
@@ -112,11 +117,11 @@ Every write handler wraps its git call in `recorded(path, label, worktree, task)
 2. After it, the new positions of HEAD and the refs are recorded.
 3. Undo computes which refs the operation changed, checks nobody changed them since (`planRefChanges`), and restores the snapshot. Redo does the reverse.
 
-The log is `.git/trellis/oplog.json`; the file watcher ignores `.git/trellis/` so writing it doesn't trigger refreshes.
+The log is `.git/trellis/oplog.json`; the file watcher ignores `.git/trellis/` so writing it doesn't trigger refreshes. Each entry keeps only the refs the operation moved (`compactEntry`), because snapshots list every branch and tag and a repository with thousands of tags made the log tens of megabytes. `getUndoState`, asked on every refresh, caches its answer until the file changes.
 
 ### The file watcher process
 
-`@parcel/watcher` runs in an Electron `utilityProcess` (`main/services/watcher-process.ts`), not in the main process: on Windows, starting to watch a folder blocked the calling thread for seconds. The main process (`repo-watcher.ts`) sends it the list of folders, receives changed paths, classifies and debounces them. When a folder becomes watched, the app refreshes that repository once, in case anything changed while watching was starting.
+`@parcel/watcher` runs in an Electron `utilityProcess` (`main/services/watcher-process.ts`), not in the main process: on Windows, starting to watch a folder blocked the calling thread for seconds. The main process (`repo-watcher.ts`) sends it the list of folders, receives changed paths, classifies them and hands them to `RefreshScheduler`. The watcher process itself skips `.git/objects`, `.git/logs`, `.git/fsmonitor--daemon` and `node_modules` folders at any depth. When a folder becomes watched, the app refreshes that repository once, in case anything changed while watching was starting.
 
 ## 5. Security
 

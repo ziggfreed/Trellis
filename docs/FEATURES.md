@@ -17,7 +17,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done
 | P1  | **Workspaces**: named groups of repos (e.g. "Work", "Side projects") with one-click open-all | ✅                               |
 | P1  | Scan a folder to discover and import all repos inside it                                     | ✅                               |
 | P1  | Dashboard: status of all tracked repos (dirty, ahead/behind, current branch) with bulk fetch | ✅                               |
-| P1  | Background auto-fetch (configurable interval)                                                | ✅                               |
+| P1  | Background auto-fetch (configurable interval; paused while the window is hidden)             | ✅                               |
 | P2  | Tags/labels and favourites for repos                                                         | 🟨 favourites done; labels to do |
 | P2  | Split view: two repos side by side                                                           | ⬜                               |
 

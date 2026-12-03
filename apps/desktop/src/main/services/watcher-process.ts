@@ -16,10 +16,22 @@ import type { SetWatchedMessage, WatcherMessage } from './watcher-protocol'
 
 /**
  * Folders we never watch. Changes inside them are frequent and either don't
- * matter to git (objects are covered by ref changes) or are almost always
- * ignored by .gitignore (dependency folders).
+ * matter to git (objects are covered by ref changes, fsmonitor--daemon holds
+ * git's file monitor cookies) or are almost always ignored by .gitignore
+ * (dependency folders, at any depth: monorepos have one per package).
+ * Other ignored files are filtered out later by asking git (see
+ * repo-watcher.ts), but skipping these here saves the work of watching them.
  */
-const IGNORE = ['.git/objects', '.git/logs', 'node_modules']
+const IGNORE = [
+  '.git/objects',
+  '.git/logs',
+  '.git/fsmonitor--daemon',
+  // Globs must match the whole relative path: the first skips watching the
+  // folders (Linux), the second drops events from inside them (Windows and
+  // macOS watch the whole tree and filter events afterwards).
+  '**/node_modules',
+  '**/node_modules/**',
+]
 
 const subscriptions = new Map<string, Promise<AsyncSubscription | null>>()
 

@@ -288,14 +288,29 @@ export function remoteRunOptions(repoPath: string, options: RemoteOptions): RunG
   }
 }
 
+export interface FetchOptions extends RemoteOptions {
+  /**
+   * A fetch nobody asked for (the app's periodic background fetch): skip
+   * the housekeeping git otherwise starts after fetching (`gc --auto` or
+   * `maintenance run --auto`), which can keep the disk busy for minutes on
+   * a big repository. A fetch the user starts still does it.
+   */
+  background?: boolean
+}
+
 /** Fetch from one remote, or all remotes. `--prune` removes branches deleted on the remote. */
 export async function fetch(
   repoPath: string,
   remote: string | 'all',
-  options: RemoteOptions = {},
+  options: FetchOptions = {},
 ): Promise<void> {
   const target = remote === 'all' ? ['--all'] : [remote]
-  await runGit(['fetch', '--progress', '--prune', ...target], remoteRunOptions(repoPath, options))
+  // --no-auto-gc is the older spelling of --no-auto-maintenance; it works on every git version.
+  const housekeeping = options.background ? ['--no-auto-gc'] : []
+  await runGit(
+    ['fetch', '--progress', '--prune', ...housekeeping, ...target],
+    remoteRunOptions(repoPath, options),
+  )
 }
 
 /**

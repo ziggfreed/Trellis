@@ -31,6 +31,7 @@ import { AppLog } from '../services/app-log'
 import { buildDiagnostics } from '../services/diagnostics'
 import { onBusy } from '../services/repo-queue'
 import { AutoFetcher } from '../services/auto-fetch'
+import type { Activity } from '../services/refresh-scheduler'
 import { openEditor, openTerminal } from '../services/external-apps'
 import { AskpassServer } from '../services/askpass'
 import { askUser, cancelAllPrompts } from '../services/auth-prompts'
@@ -359,6 +360,11 @@ export function createHandlers(
 /** Things started at launch that must be stopped when the app quits. */
 export interface IpcServices {
   watcher: RepoWatcher
+  /**
+   * How visible the window is (see refresh-scheduler.ts). Background work
+   * slows down when it's behind other apps and stops while it's hidden.
+   */
+  setActivity: (activity: Activity) => void
   dispose: () => void
 }
 
@@ -375,13 +381,23 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     () => settings.get().checkForUpdates,
     (status) => sendToAllWindows('update:status', status),
   )
-  const watcher = new RepoWatcher((path, scope) => {
-    sendToAllWindows('repo:changed', { path, scope })
-    plugins.manager.repoChanged(path)
-  })
   // The log file for bug reports: failed git commands, handler errors,
   // main-process errors and errors the UI reports (see app-log.ts).
   const appLog = new AppLog(join(app.getPath('userData'), 'logs'))
+  const watcher = new RepoWatcher(
+    (path, scope) => {
+      sendToAllWindows('repo:changed', { path, scope })
+      plugins.manager.repoChanged(path)
+    },
+    {
+      filterIgnored: (path, files) => git.ignoredPaths(path, files),
+      // Something keeps changing this repository; worth knowing in a bug report.
+      onBurst: (path, count) =>
+        appLog.warn(
+          `${path} changed ${count} times in a minute; refreshing it less often until it calms down`,
+        ),
+    },
+  )
   appLog.info(
     `Trellis ${APP_VERSION} started (Electron ${process.versions.electron}, ${process.platform} ${release()} ${process.arch})`,
   )
@@ -417,7 +433,7 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
 
   const autoFetcher = new AutoFetcher(
     () => watcher.watchedPaths,
-    (path) => sendToAllWindows('repo:changed', { path, scope: 'all' }),
+    (path) => watcher.notify(path, 'all'),
   )
   autoFetcher.configure(settings.get().autoFetchMinutes)
 
@@ -450,6 +466,10 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
 
   return {
     watcher,
+    setActivity: (activity) => {
+      watcher.setActivity(activity)
+      autoFetcher.setPaused(activity === 'hidden')
+    },
     dispose: () => {
       void plugins.manager.dispose()
       plugins.dispose()

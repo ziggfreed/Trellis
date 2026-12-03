@@ -14,7 +14,8 @@
  *
  * The log is stored as JSON at .git/trellis/oplog.json (per worktree), so it
  * survives restarts and other git tools never see it. Only the last
- * MAX_ENTRIES operations are kept. The saved trees are ordinary git objects;
+ * MAX_ENTRIES operations are kept, and each keeps only the branches and
+ * tags the operation moved (see `compactEntry`). The saved trees are ordinary git objects;
  * `git gc` may delete them after a couple of weeks, which only affects very
  * old undo entries.
  *
@@ -22,7 +23,7 @@
  * because their state can't be snapshotted reliably; undoing the operation
  * that started them aborts them instead.
  */
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { GitError } from './run-git'
 import { gitPath } from './git-paths'
@@ -38,7 +39,8 @@ interface RefState {
   refs: Record<string, string>
 }
 
-interface OplogEntry {
+/** One recorded operation in the log. */
+export interface OplogEntry {
   label: string
   time: number
   before: Snapshot
@@ -61,7 +63,12 @@ function logPath(repoPath: string): Promise<string> {
 async function load(repoPath: string): Promise<OplogFile> {
   try {
     const file = JSON.parse(await readFile(await logPath(repoPath), 'utf8')) as OplogFile
-    if (file.version === 1 && Array.isArray(file.entries)) return file
+    if (file.version === 1 && Array.isArray(file.entries)) {
+      // Logs written by older versions kept every ref in every entry;
+      // shrink them so the next save writes a small file.
+      file.entries = file.entries.map(compactEntry)
+      return file
+    }
   } catch {
     // Missing or unreadable: start a new log.
   }
@@ -72,7 +79,51 @@ async function save(repoPath: string, log: OplogFile): Promise<void> {
   const path = await logPath(repoPath)
   await mkdir(dirname(path), { recursive: true })
   await writeFile(path, JSON.stringify(log))
+  // Don't rely on the file's timestamp alone: some file systems only
+  // record it to the second, and an undo then redo can leave the size unchanged.
+  undoStateCache.delete(path)
 }
+
+/**
+ * Keep only what undo and redo use from an entry: the branches and tags
+ * whose commit differs between `before` and `applied` (planRefChanges
+ * skips every other ref anyway), and none from `undone` (redo takes the
+ * refs from `applied`, and only the index and files from `undone`).
+ *
+ * WHY: snapshots list every local branch and tag. In a repository with
+ * thousands of tags, storing them all, twice, in each of 50 entries made
+ * the log tens of megabytes, and reading it froze the app for a moment.
+ *
+ * Exported for tests.
+ */
+export function compactEntry(entry: OplogEntry): OplogEntry {
+  const before: Record<string, string> = {}
+  const applied: Record<string, string> = {}
+  for (const name of new Set([
+    ...Object.keys(entry.before.refs),
+    ...Object.keys(entry.applied.refs),
+  ])) {
+    const was = entry.before.refs[name]
+    const now = entry.applied.refs[name]
+    if (was === now) continue
+    if (was !== undefined) before[name] = was
+    if (now !== undefined) applied[name] = now
+  }
+  return {
+    ...entry,
+    before: { ...entry.before, refs: before },
+    applied: { ...entry.applied, refs: applied },
+    undone: entry.undone ? { ...entry.undone, refs: {} } : null,
+  }
+}
+
+/**
+ * The undo state last read for each log file, with the file's modification
+ * time and size. The UI asks for the undo state every time the repository
+ * refreshes; the log only changes when Trellis records, undoes or redoes
+ * an operation, so a stat call usually saves reading and parsing it.
+ */
+const undoStateCache = new Map<string, { stamp: string; state: UndoState }>()
 
 const sameHead = (a: SnapshotHead, b: SnapshotHead) =>
   a.kind === b.kind &&
@@ -129,13 +180,15 @@ export async function recordOperation<T>(
   const after = options.indexOnly ? before : await createSnapshot(repoPath, { worktree: false })
   const log = await load(repoPath)
   log.entries = log.entries.slice(0, log.position) // a new operation discards the redo history
-  log.entries.push({
-    label,
-    time: Date.now(),
-    before,
-    applied: { head: after.head, refs: after.refs },
-    undone: null,
-  })
+  log.entries.push(
+    compactEntry({
+      label,
+      time: Date.now(),
+      before,
+      applied: { head: after.head, refs: after.refs },
+      undone: null,
+    }),
+  )
   log.entries = log.entries.slice(-MAX_ENTRIES)
   log.position = log.entries.length
   await save(repoPath, log)
@@ -143,13 +196,23 @@ export async function recordOperation<T>(
 }
 
 export async function getUndoState(repoPath: string): Promise<UndoState> {
+  const path = await logPath(repoPath)
+  const stamp = await stat(path).then(
+    (info) => `${info.mtimeMs}:${info.size}`,
+    () => 'missing',
+  )
+  const cached = undoStateCache.get(path)
+  if (cached?.stamp === stamp) return cached.state
+
   const log = await load(repoPath)
   const undo = log.entries[log.position - 1]
   const redo = log.entries[log.position]
-  return {
+  const state: UndoState = {
     undo: undo ? { label: undo.label, time: undo.time } : null,
     redo: redo?.undone ? { label: redo.label, time: redo.time } : null,
   }
+  undoStateCache.set(path, { stamp, state })
+  return state
 }
 
 /** Undo the last recorded operation. Returns its label, or null if there was nothing to undo. */
@@ -160,7 +223,7 @@ export async function undo(repoPath: string): Promise<string | null> {
   const current = await createSnapshot(repoPath, { worktree: entry.before.worktreeTree !== null })
   const { refs, head } = planRefChanges(current, entry.applied, entry.before)
   await restoreSnapshot(repoPath, { ...entry.before, refs, head }, current)
-  entry.undone = current
+  entry.undone = { ...current, refs: {} } // see compactEntry
   log.position--
   await save(repoPath, log)
   return entry.label
