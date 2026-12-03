@@ -6,6 +6,10 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Clone options**: the clone dialog has a **Branch** box, which suggests the remote's branches and names the default one (leave it empty to use it), and an **Include submodules** box that clones every submodule too, recursively. Trellis remembers the submodules choice, and the progress shows which submodule is downloading.
+
 ## [0.11.0] - 2026-12-02
 
 ### Added

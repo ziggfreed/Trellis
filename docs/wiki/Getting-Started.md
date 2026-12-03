@@ -28,12 +28,12 @@ Click **Set up** and enter them. They're saved in git's global settings, so the 
 
 The home screen has four ways in:
 
-| Button              | Shortcut       | What it does                                                                                                           |
-| ------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| **Open repository** | `Ctrl+O`       | Choose a folder that already contains a git repository.                                                                |
-| **Clone**           | `Ctrl+Shift+O` | Copy a repository from a URL (for example from GitHub) into a folder you choose, with progress as it downloads.        |
-| **New**             | `Ctrl+N`       | Create a new, empty repository in a folder.                                                                            |
-| **Scan folder…**    |                | Find every repository inside a folder (say, your projects folder) and add them all at once, optionally as a workspace. |
+| Button              | Shortcut       | What it does                                                                                                                                                                                                                                                                                                                     |
+| ------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Open repository** | `Ctrl+O`       | Choose a folder that already contains a git repository.                                                                                                                                                                                                                                                                          |
+| **Clone**           | `Ctrl+Shift+O` | Copy a repository from a URL (for example from GitHub) into a folder you choose, with progress as it downloads. Optionally pick the **Branch** to check out (Trellis suggests the remote's branches; leave it empty for the default) and whether to **Include submodules**, which downloads every submodule and any inside them. |
+| **New**             | `Ctrl+N`       | Create a new, empty repository in a folder.                                                                                                                                                                                                                                                                                      |
+| **Scan folder…**    |                | Find every repository inside a folder (say, your projects folder) and add them all at once, optionally as a workspace.                                                                                                                                                                                                           |
 
 Each repository opens in its own **tab**, and your tabs come back next time you start Trellis. Repositories you've opened are listed on the home screen with their current branch, how far ahead or behind they are, and how many files have changed:
 

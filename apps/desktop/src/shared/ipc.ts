@@ -57,6 +57,7 @@ import type {
   FileList,
   StashSwitchPlan,
   StashSwitchResult,
+  RemoteBranchList,
 } from '@trellis/git/types'
 import type { FilePatch } from '@trellis/git/patch'
 import type { CommandArgs, CommitDecoration, Contributions, PanelItem } from '@trellis/plugin-api'
@@ -103,6 +104,8 @@ export interface Settings {
   diffLayout: 'unified' | 'split'
   /** Folder last used as the destination for cloning. */
   lastCloneFolder: string | null
+  /** Whether the clone dialog's "Include submodules" box is ticked (last choice). */
+  cloneSubmodules: boolean
   /** Fetch open repositories in the background every N minutes (0 = off). */
   autoFetchMinutes: number
   /** Named groups of repositories that can be opened together. */
@@ -289,6 +292,14 @@ export interface ScanResult {
   truncated: boolean
 }
 
+/** Choices made in the clone dialog. */
+export interface CloneChoices {
+  /** Branch (or tag) to check out; empty or missing for the remote's default. */
+  branch?: string
+  /** Also clone every submodule (recursively). */
+  recurseSubmodules?: boolean
+}
+
 /** Result of a clone or init. */
 export type CreateRepoResult = { ok: true; repo: RepoTab } | { ok: false; message: string }
 
@@ -422,9 +433,11 @@ export interface IpcContract {
    * events tagged with `operationId`; cancel with `operation:cancel`.
    */
   'repo:clone': {
-    args: [operationId: string, url: string, targetDir: string]
+    args: [operationId: string, url: string, targetDir: string, options?: CloneChoices]
     result: CreateRepoResult
   }
+  /** The branches of the repository at `url`, without cloning it (for the clone dialog). */
+  'repo:listRemoteBranches': { args: [url: string]; result: RemoteBranchList }
   /** Create a new repository in `dir`. */
   'repo:init': { args: [dir: string]; result: CreateRepoResult }
   /** Cancel a running long operation (e.g. a clone). */
@@ -847,6 +860,7 @@ const channelMap: Record<IpcChannel, true> = {
   'repo:getCommitStats': true,
   'repo:getFileDiff': true,
   'repo:clone': true,
+  'repo:listRemoteBranches': true,
   'repo:init': true,
   'operation:cancel': true,
   'repo:stage': true,
