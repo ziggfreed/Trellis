@@ -10,7 +10,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done
 
 | Pri | Feature                                                                                      | Status                           |
 | --- | -------------------------------------------------------------------------------------------- | -------------------------------- |
-| P0  | Open a local repo, clone from URL (with progress)                                            | ✅                               |
+| P0  | Open a local repo, clone from URL (with progress, branch choice and submodules)              | ✅                               |
 | P0  | Init a new repo                                                                              | ✅                               |
 | P0  | **Repos as tabs** (reorder, close, restore open tabs on launch)                              | ✅                               |
 | P0  | Recent repos list and "Repository Manager" home screen                                       | ✅                               |

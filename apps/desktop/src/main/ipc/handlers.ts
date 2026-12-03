@@ -316,10 +316,12 @@ export function createHandlers(
       return git.getFileDiffContents(path, target)
     },
 
-    'repo:clone': async (operationId, url, targetDir) => {
+    'repo:clone': async (operationId, url, targetDir, choices) => {
       assertString(operationId, 'operationId')
       assertString(url, 'url')
       assertString(targetDir, 'targetDir')
+      const branch = choices?.branch
+      if (branch !== undefined) assertString(branch, 'branch')
       if (existsSync(targetDir) && readdirSync(targetDir).length > 0) {
         return { ok: false, message: `${targetDir} already exists and is not empty.` }
       }
@@ -327,6 +329,8 @@ export function createHandlers(
       try {
         await git.cloneRepository(url, targetDir, {
           signal,
+          branch,
+          recurseSubmodules: choices?.recurseSubmodules === true,
           onProgress: (progress) =>
             sendToAllWindows('operation:progress', { operationId, ...progress }),
         })
@@ -337,6 +341,11 @@ export function createHandlers(
       } finally {
         endOperation(operationId)
       }
+    },
+
+    'repo:listRemoteBranches': (url) => {
+      assertString(url, 'url')
+      return git.listRemoteBranches(url)
     },
 
     'repo:init': async (dir) => {

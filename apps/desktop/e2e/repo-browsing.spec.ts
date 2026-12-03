@@ -2,6 +2,7 @@
  * Phase 1 flows: browsing history, commit details and diffs, the changes
  * view with live refresh, and cloning / creating repositories.
  */
+import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -97,6 +98,44 @@ test('clones a repository into a new tab', async () => {
   await expect(window.getByRole('tab', { name: 'my-clone' })).toBeVisible()
   await expect(window.getByText('initial commit')).toBeVisible()
   expect(existsSync(join(parent, 'my-clone', '.git'))).toBe(true)
+  await app.close()
+})
+
+test('clones a chosen branch with its submodules', async () => {
+  // A repository with a "develop" branch that has a submodule.
+  const library = createRepo()
+  const source = createRepo()
+  source.git('switch', '-q', '-c', 'develop')
+  // Local folders as submodule URLs need this since git 2.38 (a security default).
+  source.git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', library.path, 'lib')
+  source.commit('add lib on develop')
+  source.git('switch', '-q', 'main')
+  const parent = tempDir()
+  const { app, window } = await launch(undefined, {
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'protocol.file.allow',
+    GIT_CONFIG_VALUE_0: 'always',
+  })
+
+  await window.getByRole('button', { name: 'Clone' }).click()
+  await window.getByLabel('Repository URL').fill(source.path)
+  const branch = window.getByLabel('Branch', { exact: true })
+  await branch.click() // leaving the URL box looks up the branches
+  await expect(window.getByTestId('clone-branch-status')).toContainText('2 branches found')
+  await expect(branch).toHaveAttribute('placeholder', 'Default branch (main)')
+  await branch.fill('develop')
+  await expect(window.getByLabel('Include submodules')).toBeChecked()
+  await stubFolderPicker(app, parent)
+  await window.getByRole('button', { name: 'Browse' }).click()
+  await window.getByLabel('Folder name').fill('with-lib')
+  await window.getByRole('button', { name: 'Clone', exact: true }).click()
+
+  await expect(window.getByRole('tab', { name: 'with-lib' })).toBeVisible()
+  const clone = join(parent, 'with-lib')
+  expect(
+    execFileSync('git', ['branch', '--show-current'], { cwd: clone, encoding: 'utf8' }).trim(),
+  ).toBe('develop')
+  expect(existsSync(join(clone, 'lib', 'README.md'))).toBe(true)
   await app.close()
 })
 
