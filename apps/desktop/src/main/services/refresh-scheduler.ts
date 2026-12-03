@@ -22,6 +22,11 @@
  *   (`onBurst`), which helps with bug reports.
  * - Ignored files: when only working-tree files changed, ask git whether
  *   they're all gitignored (`filterIgnored`), and skip the refresh if so.
+ * - Refs that didn't move: when a full refresh is only due to ref files
+ *   being written (a fetch that found nothing new still rewrites
+ *   FETCH_HEAD), ask whether any ref really changed (`refsChanged`), and
+ *   refresh just the status if not. Reloading the history can mean a long
+ *   `git log` on a big repository.
  *
  * Kept free of Electron so it can be unit tested with fake timers.
  */
@@ -61,6 +66,11 @@ export interface RefreshSchedulerOptions {
    * ignores. Optional; without it, every change refreshes.
    */
   filterIgnored?: (repoPath: string, paths: string[]) => Promise<string[]>
+  /**
+   * Whether the repository's refs (branches, tags, HEAD) changed since this
+   * was last asked. Optional; without it, ref changes always refresh everything.
+   */
+  refsChanged?: (repoPath: string) => Promise<boolean>
   /** Called once when a repository starts refreshing unusually often. */
   onBurst?: (repoPath: string, refreshes: number) => void
   /** The clock (tests pass a fake one). */
@@ -78,6 +88,11 @@ interface Pending {
    * makes this false: refresh regardless.
    */
   filterable: boolean
+  /**
+   * True while every "all" change collected was only about refs (see
+   * `add`), so a check that no ref moved can turn it into a status refresh.
+   */
+  refsOnly: boolean
   /** When the first of these changes arrived (for MAX_WAIT_MS). */
   firstAt: number
 }
@@ -105,9 +120,15 @@ export class RefreshScheduler {
   /**
    * Note a change. `paths` are the working-tree files that changed, or null
    * if the change isn't (only) about such files, e.g. a ref changed or a
-   * refresh is wanted whatever happened.
+   * refresh is wanted whatever happened. `refsOnly` marks an "all" change
+   * that can only mean refs moved (see Pending.refsOnly).
    */
-  add(repoPath: string, scope: 'status' | 'all', paths: readonly string[] | null): void {
+  add(
+    repoPath: string,
+    scope: 'status' | 'all',
+    paths: readonly string[] | null,
+    refsOnly = false,
+  ): void {
     const repo = this.repo(repoPath)
     const last = repo.history.at(-1)
     if (repo.inBurst && !repo.pending && last !== undefined && this.now() - last >= CALM_MS) {
@@ -119,9 +140,11 @@ export class RefreshScheduler {
       scope: null,
       paths: new Set<string>(),
       filterable: true,
+      refsOnly: true,
       firstAt: this.now(),
     }
     pending.scope = mergeScopes(pending.scope, scope)
+    if (scope === 'all' && !refsOnly) pending.refsOnly = false
     if (paths === null || scope === 'all') pending.filterable = false
     else if (pending.filterable) {
       for (const path of paths) pending.paths.add(path)
@@ -193,10 +216,11 @@ export class RefreshScheduler {
     repo.busy = true
     try {
       if (await this.onlyIgnored(repoPath, pending)) return
+      const scope = (await this.refsStill(repoPath, pending)) ? 'status' : pending.scope
       // The repository may have been closed while git was checking.
       if (this.repos.get(repoPath) !== repo) return
       this.record(repoPath, repo)
-      this.options.emit(repoPath, pending.scope)
+      this.options.emit(repoPath, scope)
     } finally {
       repo.busy = false
       if (this.repos.get(repoPath) === repo) this.schedule(repoPath, repo)
@@ -213,6 +237,17 @@ export class RefreshScheduler {
       return paths.every((path) => ignored.has(path))
     } catch {
       return false // couldn't ask git: refresh to be safe
+    }
+  }
+
+  /** True if a full refresh is only due to refs, and none of them actually moved. */
+  private async refsStill(repoPath: string, pending: Pending): Promise<boolean> {
+    const check = this.options.refsChanged
+    if (!check || pending.scope !== 'all' || !pending.refsOnly) return false
+    try {
+      return !(await check(repoPath))
+    } catch {
+      return false // couldn't tell: refresh everything to be safe
     }
   }
 

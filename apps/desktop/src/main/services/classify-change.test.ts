@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyChange, mergeScopes } from './classify-change'
+import { classifyChange, isRefsChange, mergeScopes } from './classify-change'
 
 describe('classifyChange', () => {
   it.each([
@@ -30,5 +30,20 @@ describe('mergeScopes', () => {
     expect(mergeScopes(null, 'status')).toBe('status')
     expect(mergeScopes('status', 'all')).toBe('all')
     expect(mergeScopes(null, null)).toBeNull()
+  })
+})
+
+describe('isRefsChange', () => {
+  it.each([
+    ['.git/HEAD', true],
+    ['.git/FETCH_HEAD', true],
+    ['.git/packed-refs', true],
+    ['.git/refs/remotes/origin/main', true],
+    ['.git/config', false], // remotes or upstreams may have changed
+    ['.git/MERGE_HEAD', false],
+    ['.git/rebase-merge/done', false],
+    ['src/refs/a.ts', false],
+  ] as const)('%s -> %s', (path, refs) => {
+    expect(isRefsChange(path)).toBe(refs)
   })
 })

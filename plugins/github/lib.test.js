@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   apiEndpoint,
   commitDecorations,
   compareUrl,
   panelItems,
   parseRemote,
+  pollWhileVisible,
   rollupIcon,
   statusText,
 } from './lib.js'
@@ -112,5 +113,61 @@ describe('turning GitHub data into UI', () => {
     expect(compareUrl('https://github.com/acme/widgets', 'sam/new thing')).toBe(
       'https://github.com/acme/widgets/compare/sam/new%20thing?expand=1',
     )
+  })
+})
+
+describe('pollWhileVisible', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  /** A stand-in for trellis.window. */
+  function fakeWindow() {
+    let visible = true
+    /** @type {Set<(visible: boolean) => void>} */
+    const listeners = new Set()
+    return {
+      isVisible: () => visible,
+      onDidChangeVisibility: (/** @type {(visible: boolean) => void} */ listener) => {
+        listeners.add(listener)
+        return { dispose: () => listeners.delete(listener) }
+      },
+      /** @param {boolean} value */
+      set(value) {
+        visible = value
+        for (const listener of listeners) listener(value)
+      },
+    }
+  }
+
+  it('polls while visible, skips while hidden, and catches up once visible', () => {
+    const window = fakeWindow()
+    const task = vi.fn()
+    const poll = pollWhileVisible(window, task, 1000)
+    vi.advanceTimersByTime(2000)
+    expect(task).toHaveBeenCalledTimes(2)
+    window.set(false)
+    vi.advanceTimersByTime(5000)
+    expect(task).toHaveBeenCalledTimes(2)
+    window.set(true)
+    expect(task).toHaveBeenCalledTimes(3) // the missed round, straight away
+    poll.dispose()
+    vi.advanceTimersByTime(5000)
+    expect(task).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not run when shown again if no round was missed', () => {
+    const window = fakeWindow()
+    const task = vi.fn()
+    pollWhileVisible(window, task, 1000)
+    window.set(false)
+    window.set(true)
+    expect(task).not.toHaveBeenCalled()
+  })
+
+  it('always polls on Trellis versions without trellis.window', () => {
+    const task = vi.fn()
+    pollWhileVisible(undefined, task, 1000)
+    vi.advanceTimersByTime(3000)
+    expect(task).toHaveBeenCalledTimes(3)
   })
 })

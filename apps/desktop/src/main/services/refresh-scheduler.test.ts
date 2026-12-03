@@ -172,6 +172,37 @@ describe('RefreshScheduler', () => {
     expect(emitted).toHaveLength(1)
   })
 
+  it('refreshes just the status when only refs were written and none moved', async () => {
+    let moved = false
+    const refsChanged = vi.fn(async () => moved)
+    const { scheduler, emitted } = setup({ refsChanged })
+    scheduler.add(REPO, 'all', null, true) // e.g. a fetch rewrote FETCH_HEAD
+    await vi.advanceTimersByTimeAsync(5000)
+    moved = true
+    scheduler.add(REPO, 'all', null, true)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(emitted.map((e) => e.scope)).toEqual(['status', 'all'])
+  })
+
+  it('checks refs only when every full-refresh reason was about refs', async () => {
+    const refsChanged = vi.fn(async () => false)
+    const { scheduler, emitted } = setup({ refsChanged })
+    scheduler.add(REPO, 'all', null, true)
+    scheduler.add(REPO, 'all', null) // e.g. .git/config changed: remotes may differ
+    await vi.advanceTimersByTimeAsync(5000)
+    scheduler.add(REPO, 'status', ['a.txt'])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(refsChanged).not.toHaveBeenCalled()
+    expect(emitted.map((e) => e.scope)).toEqual(['all', 'status'])
+  })
+
+  it('refreshes everything if the refs check fails', async () => {
+    const { scheduler, emitted } = setup({ refsChanged: () => Promise.reject(new Error('x')) })
+    scheduler.add(REPO, 'all', null, true)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(emitted.map((e) => e.scope)).toEqual(['all'])
+  })
+
   it('drops pending changes for a repository that was closed', async () => {
     const { scheduler, emitted } = setup()
     scheduler.add(REPO, 'status', null)

@@ -78,6 +78,12 @@ export function sendToAllWindows<E extends IpcEvent>(event: E, payload: IpcEvent
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send(event, payload)
 }
 
+/**
+ * Older timeline periods, so a refresh only re-reads the newest one (see
+ * TimelineCache in @trellis/git).
+ */
+const timelineCache = new git.TimelineCache()
+
 /** Turn a successfully created repo folder into a tab, or explain what went wrong. */
 async function toCreateResult(dir: string): Promise<CreateRepoResult> {
   const root = await git.getRepoRoot(dir)
@@ -271,7 +277,7 @@ export function createHandlers(
     'repo:getTimeline': (path, range) => {
       assertString(path, 'path')
       assertTimelineRange(range)
-      return git.getTimeline(path, range)
+      return timelineCache.get(path, range)
     },
 
     'repo:getBranchActivity': (path) => {
@@ -408,6 +414,7 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     },
     {
       filterIgnored: (path, files) => git.ignoredPaths(path, files),
+      refsState: (path) => git.refsState(path),
       log: (message) => appLog.warn(message),
       // Something keeps changing this repository; worth knowing in a bug report.
       onBurst: (path, count) =>
@@ -454,7 +461,9 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
 
   const autoFetcher = new AutoFetcher(
     () => watcher.watchedPaths,
-    (path) => watcher.notify(path, 'all'),
+    // A fetch only changes remote branches and tags: if none moved, the
+    // history needn't reload (see RefreshScheduler's refsChanged).
+    (path) => watcher.notify(path, 'all', true),
     (message) => appLog.warn(message),
   )
   const activity = new ActivityTracker(
@@ -462,6 +471,7 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
       watcher.setActivity(current)
       autoFetcher.setPaused(current === 'hidden')
       if (current === 'active') watcher.windowFocused()
+      plugins.manager.visibilityChanged(current !== 'hidden')
     },
     () => {
       // File watching may have quietly stopped while asleep: start it afresh.

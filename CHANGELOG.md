@@ -12,6 +12,9 @@ All notable changes to Trellis are listed here. The format follows
 
 ### Changed
 
+- After a background fetch that found nothing new (or anything else that rewrites git's ref files without moving a branch), Trellis no longer reloads the whole history, only the file status. It checks whether any branch, tag or HEAD actually moved first.
+- Refreshing the timeline only reloads its newest period. Older periods you scrolled back to are reused until one of the branches shown moves.
+- The GitHub plugin stops checking for pull request updates while Trellis is minimised or the computer sleeps, and catches up when you come back. Plugins can do the same with the new `trellis.window` API (`isVisible()`, `onDidChangeVisibility`).
 - While the Trellis window is minimised or hidden, it doesn't refresh or fetch in the background; it catches up as soon as you bring it back. While another app is in front, it refreshes a little less often.
 - Pulls, checkouts, merges, rebases and resets are quicker in repositories with untracked files: Trellis no longer copies untracked files into `.git` for undo before them, since git never touches untracked files in those. Discarding still saves them first, so a discarded new file can be brought back with undo.
 - Background fetches no longer start git's housekeeping (`gc` / maintenance) afterwards, which could keep the disk busy on big repositories. Fetches you start yourself still do.

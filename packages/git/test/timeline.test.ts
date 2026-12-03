@@ -3,7 +3,14 @@
  * and ahead/behind counts. Commits get fixed dates so periods are exact.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { getAheadBehind, getBranchActivity, getTimeline, runGit } from '../src'
+import {
+  TimelineCache,
+  getAheadBehind,
+  getBranchActivity,
+  getTimeline,
+  onGitCommand,
+  runGit,
+} from '../src'
 import { createTempRepo, type TempRepo } from './helpers'
 
 let r: TempRepo | undefined
@@ -118,5 +125,45 @@ describe('getAheadBehind', () => {
       'refs/heads/missing',
     ])
     expect(counts).toEqual({ 'refs/heads/feature': { ahead: 2, behind: 2 } })
+  })
+})
+
+describe('TimelineCache', () => {
+  it('reuses an older period until one of its branches moves', async () => {
+    r = await repoWithHistory()
+    const cache = new TimelineCache()
+    const older = { refs: BOTH, since: NOW - 25 * DAY, until: NOW - 12 * DAY, limit: 100 }
+    const logs: string[][] = []
+    const stop = onGitCommand((event) => {
+      if (event.args.includes('log')) logs.push([...event.args])
+    })
+    try {
+      expect(subjects(await cache.get(r.path, older))).toEqual(['f15', 'm20'])
+      expect(subjects(await cache.get(r.path, older))).toEqual(['f15', 'm20'])
+      expect(logs).toHaveLength(1) // the second answer came from the cache
+
+      // The newest period is always asked for.
+      await cache.get(r.path, { ...older, until: null })
+      await cache.get(r.path, { ...older, until: null })
+      expect(logs).toHaveLength(3)
+
+      // A branch moves (here: rewritten to drop f15): the older period is read again.
+      await r.git('branch', '-f', 'feature', 'main~2')
+      expect(subjects(await cache.get(r.path, older))).toEqual(['m20'])
+      expect(logs).toHaveLength(4)
+    } finally {
+      stop()
+    }
+  })
+
+  it('passes on what getTimeline says when a branch no longer exists', async () => {
+    r = await repoWithHistory()
+    const range = {
+      refs: ['refs/heads/main', 'refs/heads/gone'],
+      since: NOW - 25 * DAY,
+      until: NOW - 12 * DAY,
+      limit: 100,
+    }
+    await expect(new TimelineCache().get(r.path, range)).rejects.toThrow('bad revision')
   })
 })

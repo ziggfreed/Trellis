@@ -26,6 +26,7 @@ import {
   currentPullRequest,
   panelItems,
   parseRemote,
+  pollWhileVisible,
   statusText,
 } from './lib.js'
 
@@ -342,7 +343,7 @@ export function activate(trellis, context) {
       void refreshActive()
     }),
   )
-  const timer = setInterval(() => void refreshActive(), POLL_MS)
-  context.subscriptions.push({ dispose: () => clearInterval(timer) })
+  // Paused while Trellis is minimised or the computer sleeps (see pollWhileVisible).
+  context.subscriptions.push(pollWhileVisible(trellis.window, () => void refreshActive(), POLL_MS))
   void refreshActive()
 }
