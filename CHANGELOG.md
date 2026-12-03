@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-02
+
 ### Added
 
 - **Stash and switch**: when uncommitted changes stop you switching branch, Trellis offers to stash them, switch, and reapply them. It checks beforehand whether reapplying would conflict on the other branch, and if so keeps the changes safely in the stash instead (listing the files that would clash). One undo reverses the whole thing.
