@@ -111,6 +111,11 @@ export class RepoWatcher {
     if (this.watched.includes(repoPath)) this.scheduler.add(repoPath, scope, null, refsOnly)
   }
 
+  /** The repository in the tab on screen (null: home screen); only it is refreshed (see RefreshScheduler). */
+  setActiveRepo(repoPath: string | null): void {
+    this.scheduler.setActiveRepo(repoPath)
+  }
+
   /** How visible the app is; refreshes slow down in the background and stop while hidden. */
   setActivity(activity: Activity): void {
     this.scheduler.setActivity(activity)

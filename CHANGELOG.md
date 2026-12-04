@@ -12,6 +12,7 @@ All notable changes to Trellis are listed here. The format follows
 
 ### Changed
 
+- Only the tab on screen refreshes and is fetched in the background. Changes in other open repositories are picked up when you switch to their tab. A tab whose last fetch is older than the fetch interval is fetched as soon as you open it. On the home screen, every open repository stays up to date as before.
 - After a background fetch that found nothing new (or anything else that rewrites git's ref files without moving a branch), Trellis no longer reloads the whole history, only the file status. It checks whether any branch, tag or HEAD actually moved first.
 - Refreshing the timeline only reloads its newest period. Older periods you scrolled back to are reused until one of the branches shown moves.
 - The GitHub plugin stops checking for pull request updates while Trellis is minimised or the computer sleeps, and catches up when you come back. Plugins can do the same with the new `trellis.window` API (`isVisible()`, `onDidChangeVisibility`).

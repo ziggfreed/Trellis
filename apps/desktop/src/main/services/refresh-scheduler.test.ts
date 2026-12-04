@@ -203,6 +203,26 @@ describe('RefreshScheduler', () => {
     expect(emitted.map((e) => e.scope)).toEqual(['all'])
   })
 
+  it('only refreshes the tab on screen, and catches others up when their tab opens', async () => {
+    const { scheduler, emitted } = setup()
+    scheduler.setActiveRepo('/a')
+    scheduler.add('/a', 'status', null)
+    scheduler.add('/b', 'all', null)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(emitted.map((e) => e.repo)).toEqual(['/a'])
+
+    scheduler.setActiveRepo('/b')
+    await vi.advanceTimersByTimeAsync(0) // held long enough: no need to wait for the debounce
+    expect(emitted.map((e) => `${e.repo} ${e.scope}`)).toEqual(['/a status', '/b all'])
+
+    // The home screen lists every open repository: nothing is held.
+    scheduler.setActiveRepo(null)
+    scheduler.add('/a', 'status', null)
+    scheduler.add('/c', 'status', null)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(emitted.map((e) => e.repo)).toEqual(['/a', '/b', '/a', '/c'])
+  })
+
   it('drops pending changes for a repository that was closed', async () => {
     const { scheduler, emitted } = setup()
     scheduler.add(REPO, 'status', null)

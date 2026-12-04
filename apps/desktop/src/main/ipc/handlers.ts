@@ -174,9 +174,12 @@ export function createHandlers(
       if ('autoFetchMinutes' in patch) autoFetcher.configure(updated.autoFetchMinutes)
       // Keep nested settings whole when a patch only sends some fields.
       if ('ai' in patch) updated = settings.update({ ai: { ...before.ai, ...patch.ai } })
-      // Plugins can follow which repository is open.
+      // Plugins can follow which repository is open, and only the tab on
+      // screen is refreshed and fetched in the background.
       if (updated.activeTab !== before.activeTab) {
         plugins.manager.activeRepoChanged(updated.activeTab)
+        watcher.setActiveRepo(updated.activeTab)
+        autoFetcher.setActiveRepo(updated.activeTab)
       }
       // Plugin settings are edited in Settings > Plugins; pass on the new values.
       if ('pluginSettings' in patch) {
@@ -483,6 +486,9 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     },
   )
   autoFetcher.configure(settings.get().autoFetchMinutes)
+  // The tab that was open last time (settings:update keeps these up to date).
+  watcher.setActiveRepo(settings.get().activeTab)
+  autoFetcher.setActiveRepo(settings.get().activeTab)
 
   const handlers = createHandlers(
     settings,
