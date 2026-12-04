@@ -10,6 +10,30 @@ All notable changes to Trellis are listed here. The format follows
 
 - **Clone options**: the clone dialog has a **Branch** box, which suggests the remote's branches and names the default one (leave it empty to use it), and an **Include submodules** box that clones every submodule too, recursively. Trellis remembers the submodules choice, and the progress shows which submodule is downloading.
 
+### Changed
+
+- While the Trellis window is minimised or hidden, it doesn't refresh or fetch in the background; it catches up as soon as you bring it back. While another app is in front, it refreshes a little less often.
+- Pulls, checkouts, merges, rebases and resets are quicker in repositories with untracked files: Trellis no longer copies untracked files into `.git` for undo before them, since git never touches untracked files in those. Discarding still saves them first, so a discarded new file can be brought back with undo.
+- Background fetches no longer start git's housekeeping (`gc` / maintenance) afterwards, which could keep the disk busy on big repositories. Fetches you start yourself still do.
+
+### Fixed
+
+- **Trellis could slow the whole computer down**, even making the mouse stutter, when git's built-in file monitor was turned on (`core.fsmonitor=true`, an option in the Git for Windows installer). That monitor writes a small file inside `.git` every time git checks for changes, and Trellis took each one as a reason to refresh, which ran git again, without end. Trellis now ignores those files.
+- Trellis no longer refreshes when only gitignored files change (build output, editor caches, logs, `node_modules` at any depth), and refreshes each repository at most about once a second however fast its files change. A repository that keeps changing non-stop is refreshed every 10 seconds instead, and noted in the diagnostics log.
+- Opening, undoing or redoing in a repository with many tags or branches no longer briefly freezes the app: the undo history only stores the branches and tags each operation moved, so it stays a few kilobytes instead of growing to megabytes.
+- The Changes view stays quick with thousands of changed files: each list shows the first 500, with **Show all** for the rest.
+- **Trellis could get stuck after the computer woke from sleep**, slowing the computer down and refusing to close. Fixes:
+  - If the file watcher keeps stopping, Trellis now waits longer between restarts and gives up after several tries, instead of starting a new one every 2 seconds forever.
+  - While the computer sleeps, Trellis pauses its background work. After waking, it waits 30 seconds, then starts file watching afresh.
+  - Background fetches no longer wait for a Git Credential Manager sign-in window nobody can see, and they stop after 2 minutes. On Windows, cancelling or stopping a git command now also ends the helpers it started.
+  - A window that doesn't respond still closes about 5 seconds after you close it, and quitting can't hang.
+  - **Git processes can no longer pile up.** Each refresh used to start new git commands without waiting for earlier ones, so a slow machine could end up with dozens of `git.exe` processes, slowing it further. Now:
+    - at most 8 git commands run at once;
+    - the same request (such as the file status of one repository) is never running twice at once;
+    - a history reload stops the previous `git log` straight away.
+  - With the file watcher stopped, Trellis refreshes each time its window gets focus.
+  - The diagnostics log now records file watcher restarts, sleeping and waking (with how many git processes are running), stopped background fetches, forced closes, and when git commands start queueing up.
+
 ## [0.11.0] - 2026-12-02
 
 ### Added

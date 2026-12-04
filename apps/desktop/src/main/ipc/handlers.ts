@@ -31,6 +31,9 @@ import { AppLog } from '../services/app-log'
 import { buildDiagnostics } from '../services/diagnostics'
 import { onBusy } from '../services/repo-queue'
 import { AutoFetcher } from '../services/auto-fetch'
+import type { Activity } from '../services/refresh-scheduler'
+import { ActivityTracker } from '../services/activity-tracker'
+import { InFlight, isReadChannel } from '../services/in-flight'
 import { openEditor, openTerminal } from '../services/external-apps'
 import { AskpassServer } from '../services/askpass'
 import { askUser, cancelAllPrompts } from '../services/auth-prompts'
@@ -368,6 +371,17 @@ export function createHandlers(
 /** Things started at launch that must be stopped when the app quits. */
 export interface IpcServices {
   watcher: RepoWatcher
+  /**
+   * How visible the window is (see refresh-scheduler.ts). Background work
+   * slows down when it's behind other apps and stops while it's hidden.
+   */
+  setActivity: (activity: Activity) => void
+  /** Write a line to the diagnostics log (app-log.ts). */
+  log: (message: string) => void
+  /** The computer is going to sleep: pause background work (see activity-tracker.ts). */
+  suspend: () => void
+  /** The computer woke up: resume background work once it has settled. */
+  resume: () => void
   dispose: () => void
 }
 
@@ -384,13 +398,24 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     () => settings.get().checkForUpdates,
     (status) => sendToAllWindows('update:status', status),
   )
-  const watcher = new RepoWatcher((path, scope) => {
-    sendToAllWindows('repo:changed', { path, scope })
-    plugins.manager.repoChanged(path)
-  })
   // The log file for bug reports: failed git commands, handler errors,
   // main-process errors and errors the UI reports (see app-log.ts).
   const appLog = new AppLog(join(app.getPath('userData'), 'logs'))
+  const watcher = new RepoWatcher(
+    (path, scope) => {
+      sendToAllWindows('repo:changed', { path, scope })
+      plugins.manager.repoChanged(path)
+    },
+    {
+      filterIgnored: (path, files) => git.ignoredPaths(path, files),
+      log: (message) => appLog.warn(message),
+      // Something keeps changing this repository; worth knowing in a bug report.
+      onBurst: (path, count) =>
+        appLog.warn(
+          `${path} changed ${count} times in a minute; refreshing it less often until it calms down`,
+        ),
+    },
+  )
   appLog.info(
     `Trellis ${APP_VERSION} started (Electron ${process.versions.electron}, ${process.platform} ${release()} ${process.arch})`,
   )
@@ -407,6 +432,9 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     }
   })
   onBusy((notice) => sendToAllWindows('repo:busy', notice))
+  git.onGitBacklog((queued) =>
+    appLog.warn(`${queued} git commands are waiting to run; git can't keep up right now`),
+  )
 
   // The helper scripts must be real files git can run, so they live in the
   // user data folder rather than inside the app package.
@@ -426,7 +454,23 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
 
   const autoFetcher = new AutoFetcher(
     () => watcher.watchedPaths,
-    (path) => sendToAllWindows('repo:changed', { path, scope: 'all' }),
+    (path) => watcher.notify(path, 'all'),
+    (message) => appLog.warn(message),
+  )
+  const activity = new ActivityTracker(
+    (current) => {
+      watcher.setActivity(current)
+      autoFetcher.setPaused(current === 'hidden')
+      if (current === 'active') watcher.windowFocused()
+    },
+    () => {
+      // File watching may have quietly stopped while asleep: start it afresh.
+      watcher.restart()
+      appLog.info(
+        `Resumed after sleep: ${git.runningGitProcesses()} git processes running, ` +
+          `${watcher.watchedPaths.length} repositories open, file watcher ${watcher.state}`,
+      )
+    },
   )
   autoFetcher.configure(settings.get().autoFetchMinutes)
 
@@ -440,11 +484,17 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     updater,
     appLog,
   )
+  // Identical read requests made while one is running share its answer
+  // (see in-flight.ts), so repeated refreshes don't pile up git processes.
+  const inFlight = new InFlight()
   for (const channel of IPC_CHANNELS) {
     const handler = handlers[channel] as (...args: unknown[]) => unknown
+    const shared = isReadChannel(channel)
     ipcMain.handle(channel, async (_event, ...args: unknown[]) => {
       try {
-        return await handler(...args)
+        return await (shared
+          ? inFlight.run(channel, args, async () => handler(...args))
+          : handler(...args))
       } catch (error) {
         // Logged here once for every channel, then passed on to the UI as before.
         appLog.error(`${channel} failed`, error)
@@ -459,7 +509,17 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
 
   return {
     watcher,
+    setActivity: (current) => activity.setWindow(current),
+    log: (message) => appLog.warn(message),
+    suspend: () => {
+      appLog.info(
+        `Going to sleep: ${git.runningGitProcesses()} git processes running, file watcher ${watcher.state}`,
+      )
+      activity.suspend()
+    },
+    resume: () => activity.resume(),
     dispose: () => {
+      activity.dispose()
       void plugins.manager.dispose()
       plugins.dispose()
       ai.dispose()

@@ -38,12 +38,27 @@ The main process can also **push events** to the UI (`IpcEvents` in the same fil
 file changes on disk
   └─ RepoWatcher (main/services/repo-watcher.ts, @parcel/watcher)
        └─ classifyChange(): working-tree file → "status", .git/refs etc → "all"
-            └─ debounced 300 ms → event 'repo:changed' { path, scope }
+            └─ RefreshScheduler: debounce, rate limit, pause while hidden, skip ignored files
+                 → event 'repo:changed' { path, scope }
                  └─ useRepoSync() (renderer) invalidates the TanStack Query cache
                       └─ components on screen refetch automatically
 ```
 
 The UI tells main which repos to watch (`repo:setWatched`) whenever the open tabs change. If watching fails, data still refreshes when the window regains focus.
+
+**Keeping refreshes cheap.** Each refresh runs a dozen or so git commands, so `RefreshScheduler` (`main/services/refresh-scheduler.ts`) decides when to send `repo:changed`, per repository: after 300 ms of quiet (at most 2 s), at most once a second while the window is focused (every 3 s while another app is in front), never while the window is minimised or hidden (`index.ts` reports the window's state; held changes are sent once it's shown), and every 10 s once a repository has refreshed 30 times in a minute (logged in the diagnostics log, since it means something keeps changing it). When only working-tree files changed, it asks `git check-ignore` first and skips the refresh if they're all ignored. Background fetches (`auto-fetch.ts`) go through the same scheduler and are skipped while the window is hidden.
+
+**Sleep and waking.** `ActivityTracker` (`main/services/activity-tracker.ts`) combines the window's visibility with Electron's `powerMonitor` `suspend`/`resume` events (wired in `index.ts`): while asleep everything is paused as if hidden, and 30 s after waking work resumes and the file watcher is restarted (`RepoWatcher.restart`, with refs fingerprinted first so unchanged repositories only refresh their status). Both are logged with the number of running git processes (`runningGitProcesses()` in `run-git.ts`). Background fetches set `GCM_INTERACTIVE=never` and are stopped after 2 minutes; on Windows, cancelling a git command ends its whole process tree (`taskkill /T`), since helpers such as a credential manager outlive git.exe otherwise.
+
+**No pile-ups of git processes.** Three limits keep refreshes from starting git commands faster than they finish:
+
+- `runGit` runs at most `MAX_RUNNING_GIT` (8) commands at once and queues the rest. Streaming `spawnGit` commands aren't counted, since a paused history reader would hold a place for nothing. A long queue is logged (`onGitBacklog`).
+- `ipcMain` handlers for read channels (`get*`, `list*`, `find*`, `read*`) go through `InFlight` (`main/services/in-flight.ts`). A repeat of a request that's still running waits for it, then runs once more for everyone who asked meantime, so no request runs twice at once and nobody gets an answer older than their question.
+- A retired `LogReader` kills its `git log` at once instead of finishing the pages it was asked for.
+
+**Always closable.** If a window hasn't closed 5 s after its close was requested (its UI is stuck and can't answer the beforeunload check), `index.ts` destroys it; quitting has the same safety net (`app.exit`). Choosing **Cancel** in the "unsaved edits" dialog calls both off.
+
+Things that change inside `.git` without meaning anything are ignored by `classifyChange`: lock files, objects, reflogs, Trellis's own undo log, and **git's file monitor cookies** (`.git/fsmonitor--daemon/`). The monitor (`core.fsmonitor=true`) writes a cookie for every `git status`, so reacting to them made each refresh cause the next one.
 
 After an action, `runAction` (`renderer/src/lib/run-action.ts`) refreshes straight away rather than waiting for the watcher. Most actions refresh everything; staging, unstaging and discarding pass `refresh: 'working-tree'` to refresh only the status, diffs and undo state. Those three also update the cached status **optimistically** before git runs (`features/changes/optimistic-status.ts`), so the file moves between the lists immediately; git's real status replaces the guess a moment later. On the main side, git folder paths are cached (`packages/git/src/git-paths.ts`) and index-only operations skip the second undo snapshot, because each git process costs noticeable time on Windows.
 
@@ -108,15 +123,15 @@ The UI asks for a file's diff (`repo:getFilePatch`), the user selects lines, `bu
 
 Every write handler wraps its git call in `recorded(path, label, worktree, task)` (`main/ipc/write-handlers.ts`), which uses `recordOperation` from `packages/git/src/oplog.ts`:
 
-1. Before the operation, `createSnapshot` saves HEAD, local branches and tags, the index (as a tree) and, if the operation can change files, the working tree (as a tree, via a temporary index). These are ordinary git objects, so unchanged files cost nothing.
+1. Before the operation, `createSnapshot` saves HEAD, local branches and tags, the index (as a tree) and, if the operation can change files, the working tree (as a tree, via a temporary index). These are ordinary git objects, so unchanged files cost nothing. Untracked files are only saved for operations that can delete them (discard, stash and switch, plugin commands: `recorded(..., 'untracked', ...)`); git leaves them alone in checkouts, merges, pulls and resets, and copying them into `.git` was the slowest part of a snapshot. The snapshot of the current state taken before an undo or redo includes untracked files only if the target did (`snapshotOptionsFor`), since restoring deletes files that are in the current snapshot but not the target.
 2. After it, the new positions of HEAD and the refs are recorded.
 3. Undo computes which refs the operation changed, checks nobody changed them since (`planRefChanges`), and restores the snapshot. Redo does the reverse.
 
-The log is `.git/trellis/oplog.json`; the file watcher ignores `.git/trellis/` so writing it doesn't trigger refreshes.
+The log is `.git/trellis/oplog.json`; the file watcher ignores `.git/trellis/` so writing it doesn't trigger refreshes. Each entry keeps only the refs the operation moved (`compactEntry`), because snapshots list every branch and tag and a repository with thousands of tags made the log tens of megabytes. `getUndoState`, asked on every refresh, caches its answer until the file changes.
 
 ### The file watcher process
 
-`@parcel/watcher` runs in an Electron `utilityProcess` (`main/services/watcher-process.ts`), not in the main process: on Windows, starting to watch a folder blocked the calling thread for seconds. The main process (`repo-watcher.ts`) sends it the list of folders, receives changed paths, classifies and debounces them. When a folder becomes watched, the app refreshes that repository once, in case anything changed while watching was starting.
+`@parcel/watcher` runs in an Electron `utilityProcess` (`main/services/watcher-process.ts`), not in the main process: on Windows, starting to watch a folder blocked the calling thread for seconds. The main process (`repo-watcher.ts`) sends it the list of folders, receives changed paths, classifies them and hands them to `RefreshScheduler`. If the watcher process exits, it's restarted after a wait that doubles each time (2 s up to 5 min), and not at all after 8 exits in a row (`restart-policy.ts`); exits and restarts go to the diagnostics log. The watcher process itself skips `.git/objects`, `.git/logs`, `.git/fsmonitor--daemon` and `node_modules` folders at any depth. When a folder becomes watched, the app refreshes that repository once, in case anything changed while watching was starting.
 
 ## 5. Security
 

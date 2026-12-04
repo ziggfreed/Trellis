@@ -18,6 +18,7 @@ import {
   getRemotes,
   getSigningConfig,
   ignorePattern,
+  ignoredPaths,
   isTracked,
   trackedIgnoredFiles,
   parseReflog,
@@ -177,6 +178,22 @@ describe('.gitignore', () => {
     await untrack(r.path, ['secret.env'])
     expect(await isTracked(r.path, 'secret.env')).toBe(false)
     expect(await readFile(join(r.path, 'secret.env'), 'utf8')).toBe('x\n')
+  })
+
+  it('reports which paths are ignored, never tracked files', async () => {
+    const r = await repoWithCommit()
+    await r.write('.gitignore', 'build/\n*.log\n')
+    await r.write('kept.log', 'tracked anyway\n')
+    await r.git('add', '-f', 'kept.log')
+    await r.commit('track a log')
+    const paths = ['build/out.js', 'src/app.ts', 'debug.log', 'kept.log', 'dir with space/a.log']
+    expect(await ignoredPaths(r.path, paths)).toEqual([
+      'build/out.js',
+      'debug.log',
+      'dir with space/a.log',
+    ])
+    expect(await ignoredPaths(r.path, ['src/app.ts'])).toEqual([])
+    expect(await ignoredPaths(r.path, [])).toEqual([])
   })
 })
 

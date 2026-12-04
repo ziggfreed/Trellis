@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { getLog, LogReader } from '../src'
+import { getLog, LogReader, runningGitProcesses } from '../src'
 import { addLinearCommits, createTempRepo, type TempRepo } from './helpers'
 
 let repo: TempRepo | undefined
@@ -68,17 +68,19 @@ describe('LogReader', () => {
     await expect(page).rejects.toThrow('closed')
   })
 
-  it('when retired, answers the requests it already has instead of failing them', async () => {
+  it('when retired, stops git at once and answers waiting requests with what it has', async () => {
     repo = await createTempRepo()
     await addLinearCommits(repo, 3000)
+    const idle = runningGitProcesses()
     const r = new LogReader(repo.path)
-    const first = r.getPage(0, 500)
+    const first = await r.getPage(0, 500)
+    expect(first.commits).toHaveLength(500)
     const deep = r.getPage(2500, 500) // still being read when retired
     r.retire()
-    expect((await first).commits).toHaveLength(500)
+    // Answered (not failed), with no more than had been read; nobody uses it any more.
     const page = await deep
-    expect(page.commits).toHaveLength(500)
-    expect(page.commits[0]?.subject).toBe('commit 500')
+    expect(page.commits.length).toBeLessThanOrEqual(500)
+    await expect.poll(() => runningGitProcesses()).toBe(idle)
   })
 
   it('stops straight away when retired with nothing waiting', async () => {

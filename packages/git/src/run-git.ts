@@ -158,6 +158,50 @@ const GIT_BINARY = 'git'
  */
 const GLOBAL_ARGS = ['-c', 'core.quotePath=false', '-c', 'color.ui=false']
 
+/** How many git processes Trellis has running right now (see runningGitProcesses). */
+let running = 0
+
+/**
+ * The number of git processes started by this module that haven't exited
+ * yet. Written to the diagnostics log on events like waking from sleep, so
+ * a bug report shows whether git processes are piling up.
+ */
+export function runningGitProcesses(): number {
+  return running
+}
+
+/** Count `child` in runningGitProcesses until it exits (or fails to start). */
+function track(child: ChildProcessWithoutNullStreams): void {
+  running++
+  let done = false
+  const end = () => {
+    if (done) return
+    done = true
+    running--
+  }
+  child.once('exit', end)
+  child.once('error', end)
+}
+
+/**
+ * Stop a git process. On Windows, killing git.exe leaves the helpers it
+ * started running (git-remote-https, a credential manager waiting for a
+ * login...), and those can then hang around for good, so end the whole
+ * process tree with taskkill. Elsewhere killing git is enough: its helpers
+ * exit when their pipes to it close.
+ */
+function stop(child: ChildProcessWithoutNullStreams): void {
+  if (process.platform === 'win32' && child.pid !== undefined) {
+    const taskkill = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    })
+    taskkill.on('error', () => child.kill()) // taskkill missing: at least stop git itself
+  } else {
+    child.kill()
+  }
+}
+
 /**
  * Start git and return the running process, for commands whose output is
  * read as a stream (see LogReader). Uses the same environment and global
@@ -174,6 +218,7 @@ export function spawnGit(
     env: gitEnv(options.env),
     windowsHide: true,
   })
+  track(child)
   child.on('exit', (code) => {
     const event = { args, cwd: options.cwd, exitCode: code, durationMs: Date.now() - started }
     for (const listener of listeners) listener(event)
@@ -187,22 +232,117 @@ export function spawnGit(
  */
 const OUTPUT_GRACE_MS = 250
 
+/**
+ * The most git commands `runGit` runs at the same time; the rest wait.
+ *
+ * WHY: a customer's laptop ended up with so many git.exe processes that
+ * even Task Manager froze. Refreshes start new git commands without
+ * waiting for earlier ones (the UI drops an answer it no longer needs, but
+ * the git process carries on), so once git got slower than the refresh
+ * rate, which is easy on a busy Windows laptop, processes piled up, making
+ * git slower still. A hard limit turns that spiral into a short queue.
+ * Streaming commands (spawnGit, the history reader) aren't counted: they
+ * can stay open while paused, and would hold a place for nothing.
+ */
+export const MAX_RUNNING_GIT = 8
+/** A queue this long is worth a line in the diagnostics log (see onGitBacklog). */
+export const BACKLOG_WARNING = 40
+const BACKLOG_WARNING_EVERY_MS = 60_000
+
+let slotsInUse = 0
+const waiting: { start: () => void }[] = []
+let backlogListener: (queued: number) => void = () => {}
+let lastBacklogWarning = -Infinity
+
+/** How many git commands are waiting for one of the MAX_RUNNING_GIT places. */
+export function queuedGitCommands(): number {
+  return waiting.length
+}
+
+/**
+ * Be told (at most once a minute) when BACKLOG_WARNING or more git commands
+ * are waiting, i.e. git can't keep up. The app writes it to its log.
+ */
+export function onGitBacklog(listener: (queued: number) => void): void {
+  backlogListener = listener
+}
+
+/** Wait for a place to run git; rejects if `signal` aborts first. */
+function takeSlot(args: readonly string[], signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted)
+    return Promise.reject(new GitError(`git ${args.join(' ')} was cancelled`, args))
+  if (slotsInUse < MAX_RUNNING_GIT) {
+    slotsInUse++
+    return Promise.resolve()
+  }
+  return new Promise((resolve, reject) => {
+    const entry = {
+      start: () => {
+        signal?.removeEventListener('abort', onAbort)
+        slotsInUse++
+        resolve()
+      },
+    }
+    const onAbort = () => {
+      const index = waiting.indexOf(entry)
+      if (index !== -1) waiting.splice(index, 1)
+      reject(new GitError(`git ${args.join(' ')} was cancelled`, args))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    waiting.push(entry)
+    if (
+      waiting.length >= BACKLOG_WARNING &&
+      Date.now() - lastBacklogWarning >= BACKLOG_WARNING_EVERY_MS
+    ) {
+      lastBacklogWarning = Date.now()
+      backlogListener(waiting.length)
+    }
+  })
+}
+
+function releaseSlot(): void {
+  slotsInUse--
+  waiting.shift()?.start()
+}
+
 /** Run git and return stdout as raw bytes. */
-export function runGitBuffer(
+export async function runGitBuffer(
   args: readonly string[],
   options: RunGitOptions,
 ): Promise<GitResult<Buffer>> {
+  await takeSlot(args, options.signal)
+  try {
+    return await startGit(args, options)
+  } finally {
+    releaseSlot()
+  }
+}
+
+/** Run git now (runGitBuffer, once it has a place). */
+function startGit(args: readonly string[], options: RunGitOptions): Promise<GitResult<Buffer>> {
   const okExitCodes = options.okExitCodes ?? [0]
   const started = Date.now()
+
+  // Node's own `signal` option only kills git.exe; on Windows we stop the
+  // whole process tree ourselves instead (see `stop`).
+  const treeKill = process.platform === 'win32'
 
   return new Promise((resolve, reject) => {
     const child = spawn(GIT_BINARY, [...GLOBAL_ARGS, ...args], {
       cwd: options.cwd,
       env: gitEnv(options.env),
-      signal: options.signal,
+      ...(treeKill ? {} : { signal: options.signal }),
       // Never open a console window on Windows.
       windowsHide: true,
     })
+    track(child)
+    const signal = options.signal
+    if (treeKill && signal) {
+      const onAbort = () => stop(child)
+      if (signal.aborted) onAbort()
+      else signal.addEventListener('abort', onAbort, { once: true })
+      child.once('exit', () => signal.removeEventListener('abort', onAbort))
+    }
 
     // Collect raw bytes and decode once at the end, so multi-byte UTF-8
     // characters split across chunks are decoded correctly.
@@ -265,6 +405,10 @@ export function runGitBuffer(
               (code === null ? `killed (${signal})` : `exit code ${code}`)
           : undefined,
       )
+      if (options.signal?.aborted) {
+        reject(new GitError(`git ${args.join(' ')} was cancelled`, args))
+        return
+      }
       if (code === null) {
         // Killed by a signal from outside the app.
         reject(new GitError(`git ${args.join(' ')} was killed (${signal})`, args))

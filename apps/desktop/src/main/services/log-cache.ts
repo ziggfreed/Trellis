@@ -5,8 +5,9 @@
  * A request for the first page (skip = 0) always starts a fresh reader:
  * that's what the UI asks for when history may have changed (after a
  * commit, fetch, checkout, or when the branch filter or order changes).
- * The reader it replaces is retired, not disposed: requests still waiting
- * on it get their answer (which the UI then ignores) rather than an error.
+ * The reader it replaces is retired: its git process stops at once, and
+ * requests still waiting on it get what it had read (which the UI then
+ * ignores) rather than an error.
  */
 import { LogReader, type LogOrder, type LogPageResult, type LogScope } from '@trellis/git'
 

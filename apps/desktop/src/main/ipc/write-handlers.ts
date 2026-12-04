@@ -40,17 +40,25 @@ type Handlers = {
 
 /**
  * Run a write operation through the queue AND record it for undo.
- * `changes`: true if the operation can change files (then they are
- * snapshotted too), false if it changes refs or the index, or 'index' if it
- * can only change the index (staging), which records it more cheaply.
+ * `changes`:
+ * - true if the operation can change tracked files (then they are
+ *   snapshotted too; git leaves untracked files alone in these),
+ * - 'untracked' if it can also delete untracked files (discarding, stashing
+ *   them away): the snapshot is the only copy of those, so save them too,
+ * - false if it only changes refs or the index,
+ * - 'index' if it can only change the index (staging), recorded more cheaply.
  */
 function recorded<T>(
   path: string,
   label: string,
-  changes: boolean | 'index',
+  changes: boolean | 'untracked' | 'index',
   task: () => Promise<T>,
 ): Promise<T> {
-  const options = { worktree: changes === true, indexOnly: changes === 'index' }
+  const options = {
+    worktree: changes === true || changes === 'untracked',
+    untracked: changes === 'untracked',
+    indexOnly: changes === 'index',
+  }
   return runExclusive(path, () => git.recordOperation(path, label, options, task), label)
 }
 
@@ -146,7 +154,7 @@ export function createWriteHandlers(commandLog: CommandLog, sendProgress: Progre
       assertString(path, 'path')
       if (!Array.isArray(files)) throw new TypeError('files must be an array')
       for (const file of files) assertString(file?.path, 'file.path')
-      return recorded(path, `Discard changes to ${plural(files.length, 'file')}`, true, () =>
+      return recorded(path, `Discard changes to ${plural(files.length, 'file')}`, 'untracked', () =>
         git.discardFiles(
           path,
           files.map((f) => ({ path: f.path, untracked: f.untracked === true })),
@@ -158,8 +166,12 @@ export function createWriteHandlers(commandLog: CommandLog, sendProgress: Progre
       assertString(path, 'path')
       assertStringArray(files, 'files')
       for (const file of files) assertFileInRepo(path, file)
-      return recorded(path, `Discard all changes to ${plural(files.length, 'file')}`, true, () =>
-        git.discardAllChanges(path, files),
+      return recorded(
+        path,
+        `Discard all changes to ${plural(files.length, 'file')}`,
+        // New files are unstaged, then deleted (see discardAllChanges).
+        'untracked',
+        () => git.discardAllChanges(path, files),
       )
     },
 
@@ -233,7 +245,8 @@ export function createWriteHandlers(commandLog: CommandLog, sendProgress: Progre
       assertString(path, 'path')
       assertCheckoutTarget(target)
       const name = targetName(target)
-      return recorded(path, `Stash changes and switch to ${name}`, true, () =>
+      // Stashes untracked files too (--include-untracked), so save them for undo.
+      return recorded(path, `Stash changes and switch to ${name}`, 'untracked', () =>
         git.stashSwitch(path, () => checkout(path, target), {
           reapply: reapply === true,
           message: `Changes put aside to switch to ${name}`,

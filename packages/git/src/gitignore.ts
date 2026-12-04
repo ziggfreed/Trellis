@@ -95,3 +95,23 @@ export async function trackedIgnoredFiles(repoPath: string): Promise<string[]> {
   )
   return stdout.split('\0').filter(Boolean)
 }
+
+/**
+ * Which of `paths` (relative to the repository, "/"-separated) git ignores.
+ * Tracked files are never reported, even if a pattern matches them, because
+ * git still shows their changes.
+ *
+ * Used by the file watcher to skip refreshing when only ignored files
+ * changed (build output, editor caches, logs): those can change many times
+ * a second, and each refresh runs several git commands.
+ */
+export async function ignoredPaths(repoPath: string, paths: readonly string[]): Promise<string[]> {
+  if (paths.length === 0) return []
+  // Exit code 1 means "none of them are ignored", not an error.
+  const { stdout } = await runGit(['check-ignore', '--stdin', '-z'], {
+    cwd: repoPath,
+    stdin: paths.join('\0') + '\0',
+    okExitCodes: [0, 1],
+  })
+  return stdout.split('\0').filter(Boolean)
+}

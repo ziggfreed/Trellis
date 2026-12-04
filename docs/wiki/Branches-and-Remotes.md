@@ -34,7 +34,7 @@ The sidebar shows how each branch relates to its remote:
 
 ## Fetch, pull and push
 
-- **Fetch** downloads new commits from the remote without changing your work. You can then see what others did before deciding what to do. Trellis also fetches in the background every 10 minutes.
+- **Fetch** downloads new commits from the remote without changing your work. You can then see what others did before deciding what to do. Trellis also fetches in the background every 10 minutes (not while its window is minimised; it catches up when you come back).
 - **Pull** brings your branch up to date with its remote branch. The arrow next to it offers **Pull with rebase**, which puts your commits on top instead of making a merge commit.
 - **Push** uploads your commits. A new branch is pushed and linked to the remote automatically.
 

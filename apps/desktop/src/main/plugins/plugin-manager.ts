@@ -322,7 +322,13 @@ export class PluginManager {
         // With an undo label, record the change so the user can undo it.
         const result = options?.undoLabel
           ? await runExclusive(repo, () =>
-              git.recordOperation(repo, options.undoLabel!, { worktree: true }, run),
+              // A plugin's command could do anything, untracked files included.
+              git.recordOperation(
+                repo,
+                options.undoLabel!,
+                { worktree: true, untracked: true },
+                run,
+              ),
             )
           : await runExclusive(repo, run)
         return { stdout: result.stdout, stderr: result.stderr, exitCode: result.exitCode }

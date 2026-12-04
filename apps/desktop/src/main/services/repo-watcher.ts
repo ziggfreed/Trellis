@@ -8,35 +8,51 @@
  * tells it which folders to watch, and turns the changed paths it reports
  * into "refresh" events.
  *
- * Events are debounced: a single `git checkout` can touch thousands of files,
- * so we wait until things are quiet for DEBOUNCE_MS before reporting once.
+ * When to report is decided by RefreshScheduler (refresh-scheduler.ts):
+ * debounced, rate limited, paused while the window is hidden, and skipped
+ * when only gitignored files changed.
+ *
+ * If the watcher process exits, it's restarted with growing waits, and
+ * not at all after repeated failures (restart-policy.ts); `restart()`
+ * starts it afresh, e.g. after the computer wakes from sleep.
  */
 import { utilityProcess, type UtilityProcess } from 'electron'
 import watcherProcessPath from './watcher-process?modulePath'
-import { classifyChange, mergeScopes, type ChangeScope } from './classify-change'
+import { classifyChange } from './classify-change'
 import type { SetWatchedMessage, WatcherMessage } from './watcher-protocol'
 import { refsFingerprint } from './repo-fingerprint'
-
-const DEBOUNCE_MS = 300
-/** If the watcher process dies, wait this long before starting a new one. */
-const RESTART_DELAY_MS = 2000
+import { RefreshScheduler, type Activity, type RefreshSchedulerOptions } from './refresh-scheduler'
+import { RestartPolicy } from './restart-policy'
 
 type ChangeListener = (repoPath: string, scope: 'status' | 'all') => void
 
-interface PendingChanges {
-  scope: ChangeScope
-  timer: NodeJS.Timeout | null
+export interface RepoWatcherOptions extends Pick<
+  RefreshSchedulerOptions,
+  'filterIgnored' | 'onBurst'
+> {
+  /** Where problems go (the diagnostics log), so bug reports show them. */
+  log?: (message: string) => void
 }
 
 export class RepoWatcher {
   private child: UtilityProcess | null = null
   private watched: string[] = []
-  private readonly pending = new Map<string, PendingChanges>()
+  private readonly scheduler: RefreshScheduler
   /** Fingerprint of each newly watched repo's refs, taken when watching started. */
   private readonly startFingerprints = new Map<string, Promise<string | null>>()
   private disposed = false
+  private readonly restarts = new RestartPolicy()
+  /** Waiting to restart the watcher process after it exited. */
+  private restartTimer: NodeJS.Timeout | null = null
+  /** The watcher process kept exiting, so we stopped restarting it. */
+  private gaveUp = false
+  private readonly log: (message: string) => void
 
-  constructor(private readonly onChange: ChangeListener) {}
+  constructor(onChange: ChangeListener, options: RepoWatcherOptions = {}) {
+    const { log, ...schedulerOptions } = options
+    this.log = log ?? ((message) => console.warn(message))
+    this.scheduler = new RefreshScheduler({ ...schedulerOptions, emit: onChange })
+  }
 
   /** Watch exactly these repositories: start new ones, stop removed ones. */
   setWatched(paths: string[]): void {
@@ -50,10 +66,10 @@ export class RepoWatcher {
     for (const path of this.startFingerprints.keys()) {
       if (!paths.includes(path)) this.startFingerprints.delete(path)
     }
-    this.watched = [...paths]
-    for (const path of this.pending.keys()) {
-      if (!paths.includes(path)) this.clearPending(path)
+    for (const path of this.watched) {
+      if (!paths.includes(path)) this.scheduler.forget(path)
     }
+    this.watched = [...paths]
     if (paths.length === 0 && !this.child) return
     this.send({ type: 'set', paths: this.watched })
   }
@@ -63,16 +79,77 @@ export class RepoWatcher {
     return [...this.watched]
   }
 
+  /**
+   * Ask for a refresh of a watched repository from outside the watcher
+   * (e.g. after a background fetch), with the same rate limiting and
+   * pausing as file changes.
+   */
+  notify(repoPath: string, scope: 'status' | 'all'): void {
+    if (this.watched.includes(repoPath)) this.scheduler.add(repoPath, scope, null)
+  }
+
+  /** How visible the app is; refreshes slow down in the background and stop while hidden. */
+  setActivity(activity: Activity): void {
+    this.scheduler.setActivity(activity)
+  }
+
+  /**
+   * The window got focus. If the watcher isn't running (it gave up, or is
+   * waiting to restart), changes may have been missed, so refresh the open
+   * repositories: without the watcher, that's how they stay up to date.
+   */
+  windowFocused(): void {
+    if (this.child && !this.gaveUp) return
+    for (const path of this.watched) this.scheduler.add(path, 'all', null)
+  }
+
+  /** For the diagnostics log: is the watcher process running, waiting to restart, or given up? */
+  get state(): 'running' | 'stopped' | 'restarting' | 'gave up' {
+    if (this.gaveUp) return 'gave up'
+    if (this.restartTimer) return 'restarting'
+    return this.child ? 'running' : 'stopped'
+  }
+
+  /**
+   * Start the watcher process afresh, even if it had given up. Used after
+   * the computer wakes from sleep, when file watching on Windows may have
+   * stopped working without telling us. Each repository's refs are
+   * fingerprinted first, so its refresh once watching is ready only
+   * reloads everything if branches moved meanwhile (see onReady).
+   */
+  restart(): void {
+    if (this.disposed) return
+    this.gaveUp = false
+    this.restarts.reset()
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
+    const old = this.child
+    this.child = null // so its exit isn't counted as a failure
+    old?.kill()
+    if (!this.watched.length) return
+    for (const path of this.watched) {
+      this.startFingerprints.set(
+        path,
+        refsFingerprint(path).catch(() => null),
+      )
+    }
+    this.send({ type: 'set', paths: this.watched })
+  }
+
   /** Stop watching everything (call before the app quits). */
   dispose(): void {
     this.disposed = true
-    for (const path of [...this.pending.keys()]) this.clearPending(path)
+    this.scheduler.dispose()
+    if (this.restartTimer) clearTimeout(this.restartTimer)
+    this.restartTimer = null
     this.child?.kill()
     this.child = null
   }
 
   private send(message: SetWatchedMessage): void {
-    if (this.disposed) return
+    // While waiting to restart (or after giving up), the new list is kept in
+    // `watched` and sent when the process starts again.
+    if (this.disposed || this.restartTimer || this.gaveUp) return
     if (!this.child) this.start()
     this.child?.postMessage(message)
   }
@@ -81,22 +158,38 @@ export class RepoWatcher {
     const child = utilityProcess.fork(watcherProcessPath, [], {
       serviceName: 'Trellis file watcher',
     })
+    this.restarts.started()
     child.on('message', (message: WatcherMessage) => this.handle(message))
-    child.on('exit', () => {
+    child.on('exit', (code) => {
       if (this.child !== child) return
       this.child = null
+      if (this.disposed) return
       // Watching is a convenience: the app still works (and refreshes on
-      // window focus) without it. Try again shortly.
-      if (!this.disposed && this.watched.length) {
-        setTimeout(() => this.send({ type: 'set', paths: this.watched }), RESTART_DELAY_MS)
+      // window focus) without it. Try again, waiting longer each time it
+      // fails, and stop if it keeps failing (see restart-policy.ts).
+      const delay = this.restarts.exited()
+      if (delay === null) {
+        this.gaveUp = true
+        this.log(
+          `The file watcher stopped ${this.restarts.exitsInARow} times in a row (last exit code ${code}); ` +
+            'not restarting it. Trellis will refresh each time its window gets focus instead.',
+        )
+        return
       }
+      this.log(
+        `The file watcher stopped (exit code ${code}); restarting it in ${Math.round(delay / 1000)} s.`,
+      )
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = null
+        if (this.watched.length) this.send({ type: 'set', paths: this.watched })
+      }, delay)
     })
     this.child = child
   }
 
   private handle(message: WatcherMessage): void {
     if (message.type === 'error') {
-      console.warn(`Could not watch ${message.repoPath}: ${message.message}`)
+      this.log(`Could not watch ${message.repoPath}: ${message.message}`)
       return
     }
     if (!this.watched.includes(message.repoPath)) return
@@ -104,9 +197,20 @@ export class RepoWatcher {
       void this.onReady(message.repoPath)
       return
     }
-    let scope: ChangeScope = null
-    for (const path of message.paths) scope = mergeScopes(scope, classifyChange(path))
-    if (scope) this.schedule(message.repoPath, scope)
+    // Working-tree files are passed on by path, so the scheduler can skip
+    // the refresh if git ignores them all; .git changes always refresh.
+    const files: string[] = []
+    let refs = false
+    for (const path of message.paths) {
+      const scope = classifyChange(path)
+      if (scope === 'all') refs = true
+      else if (scope === 'status') {
+        if (path.startsWith('.git/')) this.scheduler.add(message.repoPath, 'status', null)
+        else files.push(path)
+      }
+    }
+    if (refs) this.scheduler.add(message.repoPath, 'all', null)
+    else if (files.length) this.scheduler.add(message.repoPath, 'status', files)
   }
 
   /**
@@ -123,23 +227,6 @@ export class RepoWatcher {
     const before = start ? await start : null
     const now = before === null ? null : await refsFingerprint(repoPath).catch(() => null)
     if (!this.watched.includes(repoPath)) return
-    this.onChange(repoPath, before !== null && before === now ? 'status' : 'all')
-  }
-
-  private schedule(repoPath: string, scope: ChangeScope): void {
-    const entry = this.pending.get(repoPath) ?? { scope: null, timer: null }
-    entry.scope = mergeScopes(entry.scope, scope)
-    if (entry.timer) clearTimeout(entry.timer)
-    entry.timer = setTimeout(() => {
-      this.pending.delete(repoPath)
-      if (entry.scope) this.onChange(repoPath, entry.scope)
-    }, DEBOUNCE_MS)
-    this.pending.set(repoPath, entry)
-  }
-
-  private clearPending(repoPath: string): void {
-    const entry = this.pending.get(repoPath)
-    if (entry?.timer) clearTimeout(entry.timer)
-    this.pending.delete(repoPath)
+    this.scheduler.add(repoPath, before !== null && before === now ? 'status' : 'all', null)
   }
 }

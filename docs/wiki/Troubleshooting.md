@@ -32,6 +32,17 @@ The banner at the top has **Abort**, which puts everything back to how it was be
 
 Until the builds are signed, Windows shows "Windows protected your PC" (click **More info → Run anyway**) and macOS blocks the app (open **System Settings → Privacy & Security** and click **Open Anyway**).
 
+## Trellis makes my computer slow
+
+Trellis refreshes a repository when its files change, and each refresh runs git. It limits this to about once a second per repository, skips gitignored files, and stops entirely while its window is minimised. If it still seems busy:
+
+- Open the **Git log** (`` Ctrl+` ``). If commands keep scrolling past while you do nothing, something keeps changing the repository's files.
+- Look at the **diagnostics** (below): a line like "changed 30 times in a minute" names the repository.
+- Folders that change all the time (build output, caches, logs) should be in `.gitignore`; then Trellis ignores them.
+- Close tabs you're not using: Trellis only watches open repositories.
+
+Trellis pauses its background work while the computer sleeps and resumes 30 seconds after it wakes. If a Trellis window ever stops responding, it still closes a few seconds after you close it.
+
 ## A plugin misbehaves
 
 Turn it off in **Settings → Plugins**. Errors are shown under the plugin. See [Using plugins](Using-Plugins#when-a-plugin-misbehaves).
