@@ -110,3 +110,45 @@ export async function getAheadBehind(
   await Promise.all(Array.from({ length: Math.min(COUNT_CONCURRENCY, queue.length) }, worker))
   return result
 }
+
+/** How many older timeline periods TimelineCache keeps (each up to a few thousand commits). */
+const TIMELINE_CACHE_SIZE = 20
+
+/**
+ * Remembers older timeline periods (those with an `until`), so refreshing
+ * the timeline only asks git for the newest one.
+ *
+ * WHY: the UI reloads every period the user has scrolled back through each
+ * time the repository refreshes, up to 5,000 commits each. A period that
+ * has ended can only change if one of the branches shown moved (new
+ * commits only appear in the newest period otherwise), so each cached
+ * period is keyed by the commits the branches point at now, which one quick
+ * `git rev-parse` checks.
+ */
+export class TimelineCache {
+  private readonly pages = new Map<string, TimelinePage>()
+
+  constructor(private readonly size = TIMELINE_CACHE_SIZE) {}
+
+  /** Same as getTimeline, from the cache when possible. */
+  async get(repoPath: string, range: TimelineRange): Promise<TimelinePage> {
+    if (range.until === null || range.refs.length === 0) return getTimeline(repoPath, range)
+    const tips = await runGit(['rev-parse', ...range.refs, '--'], {
+      cwd: repoPath,
+      okExitCodes: [0, 128], // a branch was deleted meanwhile: don't cache
+    })
+    if (tips.exitCode !== 0) return getTimeline(repoPath, range)
+    const key = JSON.stringify([repoPath, range, tips.stdout])
+    const cached = this.pages.get(key)
+    if (cached) {
+      // Most recently used goes last, so the oldest is evicted first.
+      this.pages.delete(key)
+      this.pages.set(key, cached)
+      return cached
+    }
+    const page = await getTimeline(repoPath, range)
+    this.pages.set(key, page)
+    if (this.pages.size > this.size) this.pages.delete(this.pages.keys().next().value!)
+    return page
+  }
+}

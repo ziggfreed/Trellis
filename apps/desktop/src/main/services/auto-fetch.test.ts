@@ -59,6 +59,46 @@ describe('AutoFetcher', () => {
     fetcher.dispose()
   })
 
+  it('fetches only the tab on screen, or every open repository on the home screen', async () => {
+    fetch.mockResolvedValue(undefined)
+    const fetcher = new AutoFetcher(
+      () => ['/a', '/b', '/c'],
+      () => {},
+    )
+    fetcher.configure(1)
+    fetcher.setActiveRepo('/b')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual(['/b'])
+    fetch.mockClear()
+    fetcher.setActiveRepo(null) // home screen
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual(['/a', '/b', '/c'])
+    fetcher.dispose()
+  })
+
+  it('fetches a tab straight away when opened, if its last fetch is older than the interval', async () => {
+    fetch.mockResolvedValue(undefined)
+    const fetcher = new AutoFetcher(
+      () => ['/a', '/b'],
+      () => {},
+    )
+    fetcher.configure(10)
+    // Right after launch nothing is due yet (as before: the first fetch is one interval in).
+    fetcher.setActiveRepo('/a')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000) // a round: fetches /a only
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual(['/a'])
+    fetcher.setActiveRepo('/b') // never fetched, and the app has run a full interval
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch.mock.calls.map((call) => call[0])).toEqual(['/a', '/b'])
+    fetcher.setActiveRepo('/a') // fetched moments ago: not again
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    fetcher.dispose()
+  })
+
   it('skips rounds while paused and catches up when unpaused', async () => {
     fetch.mockResolvedValue(undefined)
     const fetcher = new AutoFetcher(

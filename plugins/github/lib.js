@@ -217,3 +217,37 @@ export function statusText(pr) {
 export function compareUrl(repoUrl, branch) {
   return `${repoUrl}/compare/${branch.split('/').map(encodeURIComponent).join('/')}?expand=1`
 }
+
+/**
+ * Run `task` every `intervalMs`, but only while Trellis is visible: nobody
+ * sees fresh pull request data in a minimised window or on a sleeping
+ * laptop, and each round is a request to GitHub. A round skipped while
+ * hidden runs as soon as Trellis is visible again.
+ *
+ * `window` is `trellis.window`, which Trellis versions before 0.12.0 don't
+ * have; then it simply polls all the time, as before.
+ *
+ * @param {import('@trellis/plugin-api').TrellisApi['window'] | undefined} window
+ * @param {() => void} task
+ * @param {number} intervalMs
+ * @returns {import('@trellis/plugin-api').Disposable}
+ */
+export function pollWhileVisible(window, task, intervalMs) {
+  let missed = false
+  const timer = setInterval(() => {
+    if (window && !window.isVisible()) missed = true
+    else task()
+  }, intervalMs)
+  const visibility = window?.onDidChangeVisibility((visible) => {
+    if (visible && missed) {
+      missed = false
+      task()
+    }
+  })
+  return {
+    dispose: () => {
+      clearInterval(timer)
+      visibility?.dispose()
+    },
+  }
+}

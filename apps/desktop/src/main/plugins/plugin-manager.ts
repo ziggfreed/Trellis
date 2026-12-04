@@ -64,6 +64,8 @@ export const pluginSecretKey = (plugin: string, key: string) => `plugin:${plugin
 type HostRpc = Rpc<HostMethods & { stop(): void }, HostEvents>
 
 export class PluginManager {
+  /** Whether Trellis is visible (see visibilityChanged). */
+  private visible = true
   private plugins: DiscoveredPlugin[] = []
   /** Plugin id → state while the host runs it. */
   private states = new Map<
@@ -165,6 +167,16 @@ export class PluginManager {
     })
   }
 
+  /**
+   * Trellis became visible or hidden (window minimised, computer asleep...),
+   * so plugins can pause background work (TrellisApi.window).
+   */
+  visibilityChanged(visible: boolean): void {
+    if (visible === this.visible) return
+    this.visible = visible
+    this.host?.rpc.emit('visibility', { visible })
+  }
+
   activeRepoChanged(repo: string | null): void {
     this.host?.rpc.emit('activeRepo', { repo })
   }
@@ -223,6 +235,7 @@ export class PluginManager {
 
     try {
       await rpc.request('start', {
+        visible: this.visible,
         appVersion: this.options.appVersion,
         storageDir: this.options.storageDir,
         plugins: toRun.map((p) => ({

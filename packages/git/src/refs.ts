@@ -125,3 +125,24 @@ export async function getStashes(repoPath: string): Promise<Stash[]> {
   })
   return parseStashes(stdout)
 }
+
+/**
+ * A string that changes whenever any ref's commit or HEAD changes: every
+ * branch, remote branch, tag and the stash, plus what HEAD points at. Three
+ * quick git commands.
+ *
+ * Used to tell whether something that touched .git (a background fetch
+ * that found nothing new still rewrites FETCH_HEAD, for example) changed
+ * anything the history or branch list shows, before reloading them all.
+ * Unlike a check of file timestamps, it compares the commits themselves.
+ */
+export async function refsState(repoPath: string): Promise<string> {
+  const [refs, commit, branch] = await Promise.all([
+    runGit(['for-each-ref', '--format=%(objectname) %(refname)'], { cwd: repoPath }),
+    // HEAD's commit (fails harmlessly in a new repository with no commits)...
+    runGit(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: repoPath, okExitCodes: [0, 1, 128] }),
+    // ...and its branch: switching between two branches at the same commit counts too.
+    runGit(['symbolic-ref', '-q', 'HEAD'], { cwd: repoPath, okExitCodes: [0, 1] }),
+  ])
+  return `${branch.stdout.trim()} ${commit.stdout.trim()}\n${refs.stdout}`
+}

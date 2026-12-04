@@ -48,6 +48,7 @@ interface Running {
   repoChangeListeners: Set<(repo: string) => void>
   operationListeners: Set<(event: OperationEvent) => void>
   settingsListeners: Set<() => void>
+  visibilityListeners: Set<(visible: boolean) => void>
 }
 
 const running = new Map<string, Running>()
@@ -56,6 +57,8 @@ const commands = new Map<string, { plugin: string; run: (args: CommandArgs) => u
 /** Registered panel id → its provider. */
 const panels = new Map<string, PanelProvider>()
 let appVersion = '0.0.0'
+/** Whether Trellis is visible (TrellisApi.window), kept up to date by main. */
+let visible = true
 let storageDir = ''
 
 const rpc = createRpc<MainMethods, MainEvents>(
@@ -93,6 +96,7 @@ function addTo<T>(set: Set<T>, value: T): Disposable {
 
 async function start(params: Parameters<HostMethods['start']>[0]) {
   appVersion = params.appVersion
+  visible = params.visible
   storageDir = params.storageDir
   // Activate one at a time, so plugins start in a predictable order.
   for (const plugin of params.plugins) await activate(plugin)
@@ -151,6 +155,11 @@ function onEvent(name: keyof HostEvents, payload: unknown) {
     for (const entry of running.values()) {
       for (const listener of entry.operationListeners) safely(listener, event)
     }
+  } else if (name === 'visibility') {
+    visible = (payload as HostEvents['visibility']).visible
+    for (const entry of running.values()) {
+      for (const listener of entry.visibilityListeners) safely(listener, visible)
+    }
   } else if (name === 'settings') {
     const { plugin, values } = payload as HostEvents['settings']
     const entry = running.get(plugin)
@@ -174,6 +183,7 @@ async function activate(plugin: HostPlugin) {
     repoChangeListeners: new Set(),
     operationListeners: new Set(),
     settingsListeners: new Set(),
+    visibilityListeners: new Set(),
   }
   running.set(plugin.id, entry)
   try {
@@ -274,6 +284,11 @@ function createApi(entry: Running): TrellisApi {
       onDidChangeActive: (listener) => addTo(entry.activeRepoListeners, listener),
       onDidChange: (listener) => addTo(entry.repoChangeListeners, listener),
       onDidRunOperation: (listener) => addTo(entry.operationListeners, listener),
+    },
+
+    window: {
+      isVisible: () => visible,
+      onDidChangeVisibility: (listener) => addTo(entry.visibilityListeners, listener),
     },
 
     git: {

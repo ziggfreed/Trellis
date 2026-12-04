@@ -169,6 +169,18 @@ export interface TrellisApi {
     onDidRunOperation(listener: (event: OperationEvent) => void): Disposable
   }
 
+  window: {
+    /**
+     * True while someone could be looking at Trellis: its window isn't
+     * minimised or hidden and the computer isn't asleep. Use it to skip
+     * background work (polling a server, say) nobody would see. Added in
+     * Trellis 0.12.0; on older versions `trellis.window` is undefined.
+     */
+    isVisible(): boolean
+    /** Called when isVisible() changes. */
+    onDidChangeVisibility(listener: (visible: boolean) => void): Disposable
+  }
+
   git: {
     /**
      * Run git in a repository, e.g. `trellis.git.run(repo, ['log', '-1'])`.

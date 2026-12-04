@@ -172,6 +172,57 @@ describe('RefreshScheduler', () => {
     expect(emitted).toHaveLength(1)
   })
 
+  it('refreshes just the status when only refs were written and none moved', async () => {
+    let moved = false
+    const refsChanged = vi.fn(async () => moved)
+    const { scheduler, emitted } = setup({ refsChanged })
+    scheduler.add(REPO, 'all', null, true) // e.g. a fetch rewrote FETCH_HEAD
+    await vi.advanceTimersByTimeAsync(5000)
+    moved = true
+    scheduler.add(REPO, 'all', null, true)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(emitted.map((e) => e.scope)).toEqual(['status', 'all'])
+  })
+
+  it('checks refs only when every full-refresh reason was about refs', async () => {
+    const refsChanged = vi.fn(async () => false)
+    const { scheduler, emitted } = setup({ refsChanged })
+    scheduler.add(REPO, 'all', null, true)
+    scheduler.add(REPO, 'all', null) // e.g. .git/config changed: remotes may differ
+    await vi.advanceTimersByTimeAsync(5000)
+    scheduler.add(REPO, 'status', ['a.txt'])
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(refsChanged).not.toHaveBeenCalled()
+    expect(emitted.map((e) => e.scope)).toEqual(['all', 'status'])
+  })
+
+  it('refreshes everything if the refs check fails', async () => {
+    const { scheduler, emitted } = setup({ refsChanged: () => Promise.reject(new Error('x')) })
+    scheduler.add(REPO, 'all', null, true)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(emitted.map((e) => e.scope)).toEqual(['all'])
+  })
+
+  it('only refreshes the tab on screen, and catches others up when their tab opens', async () => {
+    const { scheduler, emitted } = setup()
+    scheduler.setActiveRepo('/a')
+    scheduler.add('/a', 'status', null)
+    scheduler.add('/b', 'all', null)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(emitted.map((e) => e.repo)).toEqual(['/a'])
+
+    scheduler.setActiveRepo('/b')
+    await vi.advanceTimersByTimeAsync(0) // held long enough: no need to wait for the debounce
+    expect(emitted.map((e) => `${e.repo} ${e.scope}`)).toEqual(['/a status', '/b all'])
+
+    // The home screen lists every open repository: nothing is held.
+    scheduler.setActiveRepo(null)
+    scheduler.add('/a', 'status', null)
+    scheduler.add('/c', 'status', null)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(emitted.map((e) => e.repo)).toEqual(['/a', '/b', '/a', '/c'])
+  })
+
   it('drops pending changes for a repository that was closed', async () => {
     const { scheduler, emitted } = setup()
     scheduler.add(REPO, 'status', null)

@@ -50,3 +50,19 @@ export function mergeScopes(a: ChangeScope, b: ChangeScope): ChangeScope {
   if (a === 'status' || b === 'status') return 'status'
   return null
 }
+
+/**
+ * True if a change to this path (relative, "/"-separated, as for
+ * classifyChange) can only mean branches, tags or HEAD moved: worth
+ * checking whether they really did before reloading the history (see
+ * RefreshScheduler's `refsChanged`). FETCH_HEAD is rewritten by every
+ * fetch, even one that found nothing new.
+ */
+export function isRefsChange(relativePath: string): boolean {
+  if (!relativePath.startsWith('.git/')) return false
+  const inside = relativePath.slice('.git/'.length)
+  return (
+    ['HEAD', 'packed-refs', 'FETCH_HEAD', 'ORIG_HEAD'].includes(inside) ||
+    inside.startsWith('refs/')
+  )
+}

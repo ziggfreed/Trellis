@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { getRefs, getRemotes, getStashes, parseRemotes, parseTrack } from '../src'
+import { getRefs, getRemotes, getStashes, parseRemotes, parseTrack, refsState } from '../src'
 import { createRepoWithRemote, createTempRepo, type TempRepo } from './helpers'
 
 const cleanups: TempRepo[] = []
@@ -96,5 +96,32 @@ describe('getStashes', () => {
     const repo = await createTempRepo()
     cleanups.push(repo)
     expect(await getStashes(repo.path)).toEqual([])
+  })
+})
+
+describe('refsState', () => {
+  it('changes when a ref or HEAD moves, and only then', async () => {
+    const repo = await createTempRepo()
+    cleanups.push(repo)
+    const empty = await refsState(repo.path) // no commits yet: still works
+    await repo.write('a.txt', 'a')
+    await repo.commit('first')
+    const first = await refsState(repo.path)
+    expect(first).not.toBe(empty)
+    // Rewriting FETCH_HEAD or touching other files in .git changes nothing.
+    await repo.write('.git/FETCH_HEAD', 'abc\n')
+    expect(await refsState(repo.path)).toBe(first)
+
+    await repo.git('branch', 'side')
+    const branched = await refsState(repo.path)
+    expect(branched).not.toBe(first)
+    // Same commit, other branch checked out.
+    await repo.git('switch', '-q', 'side')
+    expect(await refsState(repo.path)).not.toBe(branched)
+    const switched = await refsState(repo.path)
+    await repo.git('stash', 'list') // reading changes nothing
+    expect(await refsState(repo.path)).toBe(switched)
+    await repo.git('tag', 'v1')
+    expect(await refsState(repo.path)).not.toBe(switched)
   })
 })

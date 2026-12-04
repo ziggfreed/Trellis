@@ -16,12 +16,21 @@
  *   the window is in front (ACTIVE_GAP_MS), visible behind other windows
  *   (BACKGROUND_GAP_MS), or minimised/hidden (no refreshes at all: changes
  *   are remembered and reported once when the window is shown again).
+ * - Background tabs: only the tab on screen is refreshed. Changes to other
+ *   open repositories are held, like while hidden, and reported in one
+ *   go when their tab is opened (`setActiveRepo`). On the home screen,
+ *   which lists every open repository, nothing is held.
  * - Backoff: if a repository still refreshes BURST_LIMIT times within
  *   BURST_WINDOW_MS, something keeps changing it; slow down to BURST_GAP_MS
  *   until it has been quiet for CALM_MS, and say so once in the log
  *   (`onBurst`), which helps with bug reports.
  * - Ignored files: when only working-tree files changed, ask git whether
  *   they're all gitignored (`filterIgnored`), and skip the refresh if so.
+ * - Refs that didn't move: when a full refresh is only due to ref files
+ *   being written (a fetch that found nothing new still rewrites
+ *   FETCH_HEAD), ask whether any ref really changed (`refsChanged`), and
+ *   refresh just the status if not. Reloading the history can mean a long
+ *   `git log` on a big repository.
  *
  * Kept free of Electron so it can be unit tested with fake timers.
  */
@@ -61,6 +70,11 @@ export interface RefreshSchedulerOptions {
    * ignores. Optional; without it, every change refreshes.
    */
   filterIgnored?: (repoPath: string, paths: string[]) => Promise<string[]>
+  /**
+   * Whether the repository's refs (branches, tags, HEAD) changed since this
+   * was last asked. Optional; without it, ref changes always refresh everything.
+   */
+  refsChanged?: (repoPath: string) => Promise<boolean>
   /** Called once when a repository starts refreshing unusually often. */
   onBurst?: (repoPath: string, refreshes: number) => void
   /** The clock (tests pass a fake one). */
@@ -78,6 +92,11 @@ interface Pending {
    * makes this false: refresh regardless.
    */
   filterable: boolean
+  /**
+   * True while every "all" change collected was only about refs (see
+   * `add`), so a check that no ref moved can turn it into a status refresh.
+   */
+  refsOnly: boolean
   /** When the first of these changes arrived (for MAX_WAIT_MS). */
   firstAt: number
 }
@@ -96,6 +115,8 @@ interface RepoState {
 export class RefreshScheduler {
   private readonly repos = new Map<string, RepoState>()
   private activity: Activity = 'active'
+  /** The repository in the tab on screen, or null on the home screen (see setActiveRepo). */
+  private activeRepo: string | null = null
   private readonly now: () => number
 
   constructor(private readonly options: RefreshSchedulerOptions) {
@@ -105,9 +126,15 @@ export class RefreshScheduler {
   /**
    * Note a change. `paths` are the working-tree files that changed, or null
    * if the change isn't (only) about such files, e.g. a ref changed or a
-   * refresh is wanted whatever happened.
+   * refresh is wanted whatever happened. `refsOnly` marks an "all" change
+   * that can only mean refs moved (see Pending.refsOnly).
    */
-  add(repoPath: string, scope: 'status' | 'all', paths: readonly string[] | null): void {
+  add(
+    repoPath: string,
+    scope: 'status' | 'all',
+    paths: readonly string[] | null,
+    refsOnly = false,
+  ): void {
     const repo = this.repo(repoPath)
     const last = repo.history.at(-1)
     if (repo.inBurst && !repo.pending && last !== undefined && this.now() - last >= CALM_MS) {
@@ -119,9 +146,11 @@ export class RefreshScheduler {
       scope: null,
       paths: new Set<string>(),
       filterable: true,
+      refsOnly: true,
       firstAt: this.now(),
     }
     pending.scope = mergeScopes(pending.scope, scope)
+    if (scope === 'all' && !refsOnly) pending.refsOnly = false
     if (paths === null || scope === 'all') pending.filterable = false
     else if (pending.filterable) {
       for (const path of paths) pending.paths.add(path)
@@ -138,9 +167,29 @@ export class RefreshScheduler {
     if (activity === this.activity) return
     this.activity = activity
     for (const [path, repo] of this.repos) {
-      if (activity === 'hidden') this.clearTimer(repo)
+      if (this.held(path)) this.clearTimer(repo)
       else this.schedule(path, repo)
     }
+  }
+
+  /**
+   * The tab on screen changed (null: the home screen). Other repositories'
+   * changes are held until their tab is opened; the newly opened one's
+   * held changes are reported straight away.
+   */
+  setActiveRepo(repoPath: string | null): void {
+    if (repoPath === this.activeRepo) return
+    this.activeRepo = repoPath
+    for (const [path, repo] of this.repos) {
+      if (this.held(path)) this.clearTimer(repo)
+      else this.schedule(path, repo)
+    }
+  }
+
+  /** Whether a repository's changes are being held (window hidden, or its tab isn't on screen). */
+  private held(repoPath: string): boolean {
+    if (this.activity === 'hidden') return true
+    return this.activeRepo !== null && repoPath !== this.activeRepo
   }
 
   /** Forget a repository (it was closed). */
@@ -174,9 +223,9 @@ export class RefreshScheduler {
   /** (Re)start the timer for a repository's pending changes. */
   private schedule(repoPath: string, repo: RepoState): void {
     this.clearTimer(repo)
-    // Hidden: keep the changes for when the window is shown. Busy: the
+    // Held (hidden, or a background tab): keep the changes for later. Busy: the
     // refresh being decided schedules again when it's done.
-    if (!repo.pending || repo.busy || this.activity === 'hidden') return
+    if (!repo.pending || repo.busy || this.held(repoPath)) return
     const now = this.now()
     const quiet = Math.min(now + DEBOUNCE_MS, repo.pending.firstAt + MAX_WAIT_MS)
     const last = repo.history.at(-1)
@@ -193,10 +242,11 @@ export class RefreshScheduler {
     repo.busy = true
     try {
       if (await this.onlyIgnored(repoPath, pending)) return
+      const scope = (await this.refsStill(repoPath, pending)) ? 'status' : pending.scope
       // The repository may have been closed while git was checking.
       if (this.repos.get(repoPath) !== repo) return
       this.record(repoPath, repo)
-      this.options.emit(repoPath, pending.scope)
+      this.options.emit(repoPath, scope)
     } finally {
       repo.busy = false
       if (this.repos.get(repoPath) === repo) this.schedule(repoPath, repo)
@@ -213,6 +263,17 @@ export class RefreshScheduler {
       return paths.every((path) => ignored.has(path))
     } catch {
       return false // couldn't ask git: refresh to be safe
+    }
+  }
+
+  /** True if a full refresh is only due to refs, and none of them actually moved. */
+  private async refsStill(repoPath: string, pending: Pending): Promise<boolean> {
+    const check = this.options.refsChanged
+    if (!check || pending.scope !== 'all' || !pending.refsOnly) return false
+    try {
+      return !(await check(repoPath))
+    } catch {
+      return false // couldn't tell: refresh everything to be safe
     }
   }
 

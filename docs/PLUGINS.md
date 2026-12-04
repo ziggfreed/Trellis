@@ -238,6 +238,15 @@ Encrypted storage for tokens and passwords: `get(key)`, `set(key, value)` and `d
 
 `get(key)` returns the current value of one of your settings (or its default). `onDidChange(listener)` is called after the user changes any of them.
 
+### `trellis.window`
+
+| Member                            | What it does                                                                                                                                                                   |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `isVisible()`                     | True while someone could be looking at Trellis: the window isn't minimised or hidden and the computer isn't asleep. Skip background work (such as polling a server) otherwise. |
+| `onDidChangeVisibility(listener)` | Called with `true` or `false` when `isVisible()` changes.                                                                                                                      |
+
+Added in Trellis 0.12.0; on older versions `trellis.window` is `undefined`, so check before using it (`trellis.window?.isVisible() ?? true`). The built-in GitHub plugin pauses its pull request checks this way.
+
 ### `trellis.version`
 
 The running Trellis version, e.g. `"0.3.0"`. Panels, graph decorations, secrets, `onDidRunOperation` and `password` input boxes need Trellis 0.3.0 or later, so use `"engines": { "trellis": ">=0.3.0" }` if you rely on them.

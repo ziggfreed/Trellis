@@ -18,7 +18,7 @@
  */
 import { utilityProcess, type UtilityProcess } from 'electron'
 import watcherProcessPath from './watcher-process?modulePath'
-import { classifyChange } from './classify-change'
+import { classifyChange, isRefsChange } from './classify-change'
 import type { SetWatchedMessage, WatcherMessage } from './watcher-protocol'
 import { refsFingerprint } from './repo-fingerprint'
 import { RefreshScheduler, type Activity, type RefreshSchedulerOptions } from './refresh-scheduler'
@@ -32,6 +32,11 @@ export interface RepoWatcherOptions extends Pick<
 > {
   /** Where problems go (the diagnostics log), so bug reports show them. */
   log?: (message: string) => void
+  /**
+   * A summary of the repository's refs (git.refsState), compared between
+   * refreshes to skip reloading the history when no ref really moved.
+   */
+  refsState?: (repoPath: string) => Promise<string>
 }
 
 export class RepoWatcher {
@@ -47,11 +52,26 @@ export class RepoWatcher {
   /** The watcher process kept exiting, so we stopped restarting it. */
   private gaveUp = false
   private readonly log: (message: string) => void
+  /** Each repository's refs as of the last check (see RepoWatcherOptions.refsState). */
+  private readonly lastRefs = new Map<string, string>()
 
   constructor(onChange: ChangeListener, options: RepoWatcherOptions = {}) {
-    const { log, ...schedulerOptions } = options
+    const { log, refsState, ...schedulerOptions } = options
     this.log = log ?? ((message) => console.warn(message))
-    this.scheduler = new RefreshScheduler({ ...schedulerOptions, emit: onChange })
+    this.scheduler = new RefreshScheduler({
+      ...schedulerOptions,
+      emit: onChange,
+      ...(refsState
+        ? {
+            refsChanged: async (repoPath) => {
+              const now = await refsState(repoPath)
+              const before = this.lastRefs.get(repoPath)
+              this.lastRefs.set(repoPath, now)
+              return before !== now
+            },
+          }
+        : {}),
+    })
   }
 
   /** Watch exactly these repositories: start new ones, stop removed ones. */
@@ -67,7 +87,9 @@ export class RepoWatcher {
       if (!paths.includes(path)) this.startFingerprints.delete(path)
     }
     for (const path of this.watched) {
-      if (!paths.includes(path)) this.scheduler.forget(path)
+      if (paths.includes(path)) continue
+      this.scheduler.forget(path)
+      this.lastRefs.delete(path)
     }
     this.watched = [...paths]
     if (paths.length === 0 && !this.child) return
@@ -82,10 +104,16 @@ export class RepoWatcher {
   /**
    * Ask for a refresh of a watched repository from outside the watcher
    * (e.g. after a background fetch), with the same rate limiting and
-   * pausing as file changes.
+   * pausing as file changes. `refsOnly`: the change can only be to refs
+   * (e.g. a fetch), so skip reloading the history if none moved.
    */
-  notify(repoPath: string, scope: 'status' | 'all'): void {
-    if (this.watched.includes(repoPath)) this.scheduler.add(repoPath, scope, null)
+  notify(repoPath: string, scope: 'status' | 'all', refsOnly = false): void {
+    if (this.watched.includes(repoPath)) this.scheduler.add(repoPath, scope, null, refsOnly)
+  }
+
+  /** The repository in the tab on screen (null: home screen); only it is refreshed (see RefreshScheduler). */
+  setActiveRepo(repoPath: string | null): void {
+    this.scheduler.setActiveRepo(repoPath)
   }
 
   /** How visible the app is; refreshes slow down in the background and stop while hidden. */
@@ -200,16 +228,20 @@ export class RepoWatcher {
     // Working-tree files are passed on by path, so the scheduler can skip
     // the refresh if git ignores them all; .git changes always refresh.
     const files: string[] = []
-    let refs = false
+    let all = false
+    // True while every "all" change is a ref file (see isRefsChange).
+    let refsOnly = true
     for (const path of message.paths) {
       const scope = classifyChange(path)
-      if (scope === 'all') refs = true
-      else if (scope === 'status') {
+      if (scope === 'all') {
+        all = true
+        if (!isRefsChange(path)) refsOnly = false
+      } else if (scope === 'status') {
         if (path.startsWith('.git/')) this.scheduler.add(message.repoPath, 'status', null)
         else files.push(path)
       }
     }
-    if (refs) this.scheduler.add(message.repoPath, 'all', null)
+    if (all) this.scheduler.add(message.repoPath, 'all', null, refsOnly)
     else if (files.length) this.scheduler.add(message.repoPath, 'status', files)
   }
 

@@ -36,7 +36,13 @@ export interface HostPlugin {
 /** Methods the host implements (main calls them). */
 export type HostMethods = {
   /** Load and activate these plugins. Resolves when all have tried. */
-  start(params: { appVersion: string; storageDir: string; plugins: HostPlugin[] }): void
+  start(params: {
+    appVersion: string
+    storageDir: string
+    plugins: HostPlugin[]
+    /** Whether Trellis is visible right now (see TrellisApi.window). */
+    visible: boolean
+  }): void
   /** Run a command a plugin registered. */
   executeCommand(params: { command: string; args: CommandArgs }): unknown
   /** Ask a plugin panel for its items. */
@@ -89,6 +95,8 @@ export type HostEvents = {
   repoChanged: { repo: string }
   settings: { plugin: string; values: Record<string, unknown> }
   operation: OperationEvent
+  /** Trellis became visible or hidden (see TrellisApi.window). */
+  visibility: { visible: boolean }
 }
 
 /** Events the host sends to main. */
