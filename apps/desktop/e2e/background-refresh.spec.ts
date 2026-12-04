@@ -100,7 +100,9 @@ test('shows the first 500 changed files, and the rest on request', async () => {
 test('closes even when the UI is stuck', async () => {
   const { app, window } = await launch()
   await expect(window.getByRole('button', { name: 'Open repository' }).first()).toBeVisible()
-  const closed = new Promise<void>((resolve) => app.process().once('exit', () => resolve()))
+  // Wait for the window itself to go: on macOS the app stays running (in
+  // the dock) after its last window closes, so the process doesn't exit.
+  const closed = window.waitForEvent('close', { timeout: 20_000 })
   // Freeze the UI with an endless loop, then click the window's close button.
   await app.evaluate(({ BrowserWindow }) => {
     const [win] = BrowserWindow.getAllWindows()
@@ -111,4 +113,5 @@ test('closes even when the UI is stuck', async () => {
   await closed
   // Forced after FORCE_CLOSE_MS (5 s) at the latest, rather than never.
   expect(Date.now() - started).toBeLessThan(15_000)
+  await app.close()
 })
