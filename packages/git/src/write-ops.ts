@@ -10,6 +10,7 @@ import { GitError, runGit, type RunGitOptions } from './run-git'
 import { parseCloneProgress, type CloneProgress } from './clone'
 import { getRepoOperation } from './repo-state'
 import type { MergeResult } from './types'
+import { FETCH_CONFIG } from './upkeep'
 
 // ---------------------------------------------------------------------------
 // Committing
@@ -281,6 +282,9 @@ export function remoteRunOptions(repoPath: string, options: RemoteOptions): RunG
     cwd: repoPath,
     signal: options.signal,
     ...(options.env ? { env: options.env } : {}),
+    // Every remote command that downloads commits keeps the commit-graph
+    // current (see upkeep.ts); for a push it changes nothing.
+    config: { ...FETCH_CONFIG },
     onStderr: (chunk) => {
       const progress = parseCloneProgress(chunk)
       if (progress) options.onProgress?.(progress)

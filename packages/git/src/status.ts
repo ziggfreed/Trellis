@@ -149,13 +149,24 @@ function splitFields(text: string, count: number): string[] {
 
 /** Get the status of the working tree and current branch. */
 export async function getStatus(repoPath: string): Promise<RepoStatus> {
-  const { stdout } = await runGit(
+  return (await getStatusTimed(repoPath)).status
+}
+
+/**
+ * getStatus, plus how long `git status` itself ran (not counting time
+ * queued). The app watches this to spot a status slowed down by files
+ * whose timestamps changed (see refreshIndex in upkeep.ts).
+ */
+export async function getStatusTimed(
+  repoPath: string,
+): Promise<{ status: RepoStatus; gitMs: number }> {
+  const result = await runGit(
     ['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all'],
     { cwd: repoPath },
   )
-  const status = parseStatus(stdout)
+  const status = parseStatus(result.stdout)
   status.operation = await getRepoOperation(repoPath)
-  return status
+  return { status, gitMs: result.durationMs ?? 0 }
 }
 
 /**

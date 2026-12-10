@@ -79,21 +79,26 @@ test('ignores changes to gitignored files', async () => {
   await app.close()
 })
 
-test('shows the first 500 changed files, and the rest on request', async () => {
+test('lists thousands of changed files, rendering only those on screen', async () => {
   const repo = createRepo()
-  for (let i = 0; i < 600; i++) repo.write(`gen/file-${String(i).padStart(3, '0')}.txt`, `${i}\n`)
+  for (let i = 0; i < 2000; i++) repo.write(`gen/file-${String(i).padStart(4, '0')}.txt`, `${i}\n`)
   const { app, window } = await launch()
   await openRepo(app, window, repo.path)
   await window.getByRole('tab', { name: /Changes/ }).click()
 
+  // The header counts (and acts on) every file...
+  await expect(unstaged(window)).toContainText('Unstaged (2000)')
   const rows = unstaged(window).locator('[data-change-row]')
-  await expect(rows).toHaveCount(500)
-  await expect(unstaged(window)).toContainText('100 more files not shown')
-  // The header still counts (and acts on) every file.
-  await expect(unstaged(window)).toContainText('Unstaged (600)')
+  await expect(rows.first()).toBeVisible()
+  // ...but only the rows on screen (and a few either side) exist.
+  expect(await rows.count()).toBeLessThan(200)
 
-  await unstaged(window).getByRole('button', { name: 'Show all' }).click()
-  await expect(rows).toHaveCount(600)
+  // End jumps to the last file, scrolling it into view and showing its diff.
+  await rows.first().click()
+  await window.keyboard.press('End')
+  const last = unstaged(window).locator('[data-path="gen/file-1999.txt"]')
+  await expect(last).toBeFocused()
+  await expect(last).toBeInViewport()
   await app.close()
 })
 
