@@ -31,6 +31,7 @@ import { AppLog } from '../services/app-log'
 import { buildDiagnostics } from '../services/diagnostics'
 import { interactive, onBusy, onSlowWait } from '../services/repo-queue'
 import { AutoFetcher } from '../services/auto-fetch'
+import { RepoUpkeep } from '../services/repo-upkeep'
 import type { Activity } from '../services/refresh-scheduler'
 import { ActivityTracker } from '../services/activity-tracker'
 import { InFlight, isReadChannel } from '../services/in-flight'
@@ -105,6 +106,7 @@ export function createHandlers(
   ai: ReturnType<typeof createAiService>,
   updater: Updater,
   appLog: AppLog,
+  upkeep: RepoUpkeep,
 ): IpcHandlers {
   return {
     ...plugins.handlers,
@@ -180,6 +182,7 @@ export function createHandlers(
         plugins.manager.activeRepoChanged(updated.activeTab)
         watcher.setActiveRepo(updated.activeTab)
         autoFetcher.setActiveRepo(updated.activeTab)
+        if (updated.activeTab) void upkeep.repoOpened(updated.activeTab)
       }
       // Plugin settings are edited in Settings > Plugins; pass on the new values.
       if ('pluginSettings' in patch) {
@@ -248,7 +251,12 @@ export function createHandlers(
 
     'repo:getStatus': (path) => {
       assertString(path, 'path')
-      return git.getStatus(path)
+      // Timed, so a status slowed down by touched files leads to an index
+      // refresh in the background (see repo-upkeep.ts).
+      return git.getStatusTimed(path).then(({ status, gitMs }) => {
+        upkeep.noteStatus(path, gitMs)
+        return status
+      })
     },
 
     'repo:getSummary': (path) => {
@@ -496,6 +504,9 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
   // The tab that was open last time (settings:update keeps these up to date).
   watcher.setActiveRepo(settings.get().activeTab)
   autoFetcher.setActiveRepo(settings.get().activeTab)
+  const upkeep = new RepoUpkeep(git, (message) => appLog.info(message))
+  const lastTab = settings.get().activeTab
+  if (lastTab) void upkeep.repoOpened(lastTab)
 
   const handlers = createHandlers(
     settings,
@@ -506,6 +517,7 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     ai,
     updater,
     appLog,
+    upkeep,
   )
   // Identical read requests made while one is running share its answer
   // (see in-flight.ts), so repeated refreshes don't pile up git processes.

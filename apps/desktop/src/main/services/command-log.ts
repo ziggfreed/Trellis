@@ -46,7 +46,7 @@ const READ_ONLY = new Set([
  * in packages/git. Hidden with the read-only ones: an undo snapshot's
  * `write-tree` showing up next to a pull looked like part of the pull.
  */
-const BOOKKEEPING = new Set(['undo snapshot', 'change check'])
+const BOOKKEEPING = new Set(['undo snapshot', 'change check', 'index refresh', 'commit-graph'])
 
 /** Is this a command that only reads? `args` exclude the global `-c` options. */
 export function isReadOnlyCommand(args: readonly string[]): boolean {
