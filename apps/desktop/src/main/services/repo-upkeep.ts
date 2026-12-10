@@ -13,7 +13,11 @@
  *   operation the user starts cancels them (repo-queue.ts).
  *
  * - The first time a repository is opened in this run of the app, write a
- *   commit-graph if it has none. Fetches keep it current after that.
+ *   commit-graph if it has none, and after every successful fetch or pull
+ *   add the new commits to it. Writes run one at a time per repository
+ *   (git fails a second one that can't take the lock), a write asked for
+ *   while one runs is done once afterwards, and failures only go to the
+ *   log: nothing the user started depends on them.
  *
  * Kept free of Electron, with git passed in, so it can be unit tested.
  */
@@ -46,6 +50,13 @@ export class RepoUpkeep {
   private readonly repos = new Map<string, RepoState>()
   /** Repositories whose commit-graph was checked in this run of the app. */
   private readonly graphChecked = new Set<string>()
+  /** The last commit-graph write started or queued, per repository. */
+  private readonly graphTail = new Map<string, Promise<void>>()
+  /**
+   * A write waiting for the running one, per repository, and whether it
+   * must write even if a graph exists (after a fetch) or only if none does.
+   */
+  private readonly graphQueued = new Map<string, { always: boolean }>()
 
   constructor(
     private readonly git: UpkeepGit,
@@ -96,18 +107,45 @@ export class RepoUpkeep {
    * `repoPath` was opened (its tab shown). The first time in this run of the
    * app, writes a commit-graph if it has none.
    */
-  async repoOpened(repoPath: string): Promise<void> {
-    if (this.graphChecked.has(repoPath)) return
+  repoOpened(repoPath: string): Promise<void> {
+    if (this.graphChecked.has(repoPath)) return Promise.resolve()
     this.graphChecked.add(repoPath)
-    try {
-      await withGitContext({ purpose: 'commit-graph' }, async () => {
-        if (await this.git.hasCommitGraph(repoPath)) return
-        await this.git.writeCommitGraph(repoPath)
-      })
-    } catch (error) {
-      this.log(
-        `Couldn't write a commit-graph for ${repoPath}: ${error instanceof Error ? error.message : String(error)}`,
-      )
+    return this.queueGraphWrite(repoPath, false)
+  }
+
+  /** A fetch or pull of `repoPath` succeeded: add the new commits to its commit-graph. */
+  fetched(repoPath: string): Promise<void> {
+    return this.queueGraphWrite(repoPath, true)
+  }
+
+  /** Write the commit-graph after any write already running (see the header comment). */
+  private queueGraphWrite(repoPath: string, always: boolean): Promise<void> {
+    const queued = this.graphQueued.get(repoPath)
+    if (queued) {
+      queued.always ||= always
+      return this.graphTail.get(repoPath)!
     }
+    const request = { always }
+    this.graphQueued.set(repoPath, request)
+    const previous = this.graphTail.get(repoPath) ?? Promise.resolve()
+    const next = previous.then(async () => {
+      this.graphQueued.delete(repoPath)
+      try {
+        await withGitContext({ purpose: 'commit-graph' }, async () => {
+          if (!request.always && (await this.git.hasCommitGraph(repoPath))) return
+          await this.git.writeCommitGraph(repoPath)
+        })
+      } catch (error) {
+        this.log(
+          `Couldn't write a commit-graph for ${repoPath}: ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    })
+    this.graphTail.set(repoPath, next)
+    // Forget the chain once it's idle, so the map doesn't grow forever.
+    void next.then(() => {
+      if (this.graphTail.get(repoPath) === next) this.graphTail.delete(repoPath)
+    })
+    return next
   }
 }

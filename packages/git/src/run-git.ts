@@ -26,12 +26,6 @@ export interface RunGitOptions {
   /** Extra environment variables, merged over the defaults. */
   env?: Record<string, string>
   /**
-   * git settings for this command only, passed as `-c key=value` before the
-   * command along with Trellis's global options, so they don't show in the
-   * command log or change what plugins see the command as.
-   */
-  config?: Record<string, string>
-  /**
    * Exit codes that should NOT throw. Some git commands use a non-zero exit
    * code to mean "no" rather than "error" (e.g. `git diff --quiet` exits 1
    * when there are changes). Defaults to `[0]`.
@@ -204,15 +198,6 @@ const GIT_BINARY = 'git'
  *   the user's config says.
  */
 const GLOBAL_ARGS = ['-c', 'core.quotePath=false', '-c', 'color.ui=false']
-
-/** Everything before the command: GLOBAL_ARGS plus `options.config` as `-c` options. */
-function leadingArgs(config: Record<string, string> | undefined): string[] {
-  if (!config) return GLOBAL_ARGS
-  return [
-    ...GLOBAL_ARGS,
-    ...Object.entries(config).flatMap(([key, value]) => ['-c', `${key}=${value}`]),
-  ]
-}
 
 /** How many git processes Trellis has running right now (see runningGitProcesses). */
 let running = 0
@@ -429,7 +414,7 @@ function startGit(
   const treeKill = process.platform === 'win32'
 
   return new Promise((resolve, reject) => {
-    const child = spawn(GIT_BINARY, [...leadingArgs(options.config), ...args], {
+    const child = spawn(GIT_BINARY, [...GLOBAL_ARGS, ...args], {
       cwd: options.cwd,
       env: gitEnv(options.env),
       ...(treeKill ? {} : { signal: options.signal }),

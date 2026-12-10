@@ -1,20 +1,28 @@
 /** Background housekeeping: refreshing index timestamps and the commit-graph. */
-import { utimes } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   fetch,
   getStatusTimed,
   hasCommitGraph,
-  onGitCommand,
   refreshIndex,
   runGit,
+  STALE_LOCK_MS,
   writeCommitGraph,
-  type GitCommandEvent,
 } from '../src'
 import { createRepoWithRemote, createTempRepo, type TempRepo } from './helpers'
 
 const cleanups: TempRepo[] = []
+
+/** Where a repository's split commit-graph files live. */
+async function commitGraphsDir(repo: TempRepo): Promise<string> {
+  const info = (
+    await repo.git('rev-parse', '--path-format=absolute', '--git-path', 'objects/info')
+  ).trim()
+  return join(info, 'commit-graphs')
+}
 afterEach(async () => {
   for (const repo of cleanups.splice(0)) await repo.cleanup()
 })
@@ -67,14 +75,34 @@ describe('commit-graph', () => {
     expect(await hasCommitGraph(repo.path)).toBe(true)
   })
 
-  it('is kept current by fetches, without changing the command plugins and the log see', async () => {
+  it("doesn't make fetches fail when a commit-graph write holds the lock", async () => {
+    // A fetch that wrote the commit-graph itself failed (exit code 128)
+    // whenever another write held the lock, though the fetch had worked.
     const { repo, remote } = await createRepoWithRemote()
     cleanups.push(repo, remote)
-    const events: GitCommandEvent[] = []
-    const stop = onGitCommand((event) => events.push(event))
-    await fetch(repo.path, 'origin')
-    stop()
-    expect(await hasCommitGraph(repo.path)).toBe(true)
-    expect(events.find((e) => e.args.includes('--prune'))?.args[0]).toBe('fetch')
+    await writeCommitGraph(repo.path)
+    await writeFile(join(await commitGraphsDir(repo), 'commit-graph-chain.lock'), '')
+    await expect(fetch(repo.path, 'origin')).resolves.toBeUndefined()
+  })
+
+  it('clears a lock file left behind by a killed write, but not a fresh one', async () => {
+    const repo = await createTempRepo()
+    cleanups.push(repo)
+    await repo.write('a.txt', 'a\n')
+    await repo.commit('add a')
+    await writeCommitGraph(repo.path)
+    await repo.write('b.txt', 'b\n')
+    await repo.commit('add b')
+    const lock = join(await commitGraphsDir(repo), 'commit-graph-chain.lock')
+
+    // A fresh lock may belong to a write that's running: leave it, and fail.
+    await writeFile(lock, '')
+    await expect(writeCommitGraph(repo.path)).rejects.toThrow(/lock/i)
+
+    // An old one can't: remove it and write.
+    const old = new Date(Date.now() - STALE_LOCK_MS * 2)
+    await utimes(lock, old, old)
+    await writeCommitGraph(repo.path)
+    expect(existsSync(lock)).toBe(false)
   })
 })
