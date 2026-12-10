@@ -16,12 +16,15 @@
  * - Drag files (one, or the selection) from one list to the other.
  * - The swap button on the Staged header exchanges the two lists (swap.ts).
  * - Right-click a file for the same actions plus blame, history, ignore...
- * - A list with thousands of files (often a build folder missing from
- *   .gitignore) shows the first ROW_LIMIT, with a button for the rest:
- *   rendering them all made the app slow on every refresh.
+ * - Only the rows on screen are rendered (virtualized, like the history
+ *   list). Each row carries a context menu and tooltips, and every click
+ *   re-rendered all of them: with a few hundred changed files, selecting
+ *   one took a noticeable moment, and thousands (often a build folder
+ *   missing from .gitignore) made every refresh slow.
  */
 import { LoadingState } from '@/components/loading-state'
-import { useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { Archive, ArrowUpDown, Check, ExternalLink, Minus, Plus, Undo2 } from 'lucide-react'
 import type { DiffTarget } from '@shared/ipc'
 import { cn } from '@/lib/utils'
@@ -75,18 +78,18 @@ const DRAG_TYPE: Record<ListArea, string> = {
 }
 const other = (area: ListArea): ListArea => (area === 'staged' ? 'unstaged' : 'staged')
 
-/** How many files each list shows before "Show all" (see the header comment). */
-export const ROW_LIMIT = 500
+/** Height of a file row in pixels (the virtualized lists position rows by it). */
+const ROW_HEIGHT = 28
+
+/** Scrolls a list so the file at an index is rendered and on screen. */
+type Reveal = (index: number) => void
 
 export function ChangesList({ repoPath }: { repoPath: string }) {
   const { data, error } = useStatus(repoPath)
   const [view, setView] = useRepoView(repoPath)
   const [selection, setSelection] = useState<FileSelection>(NO_SELECTION)
-  /** How many files each list shows (more once "Show all" is clicked). */
-  const [shown, setShown] = useState<Record<ListArea, number>>({
-    staged: ROW_LIMIT,
-    unstaged: ROW_LIMIT,
-  })
+  /** Each list's way to bring a row on screen, for arrow-key moves (set by the lists). */
+  const reveal = useRef<Partial<Record<ListArea, Reveal>>>({})
   const layout = usePanelLayout('changes-files-layout', ['staged', 'unstaged'])
 
   if (error) return <p className="p-4 text-sm text-destructive">{error.message}</p>
@@ -105,8 +108,7 @@ export function ChangesList({ repoPath }: { repoPath: string }) {
     setSelection,
     isFocused,
     onFocus: (entry: ChangeEntry) => setView({ selectedFile: targetFor(entry) }),
-    shown,
-    showAll: (area: ListArea) => setShown((s) => ({ ...s, [area]: Infinity })),
+    reveal,
   }
 
   /** The files of each list, top to bottom (Staged is above Unstaged). */
@@ -146,20 +148,17 @@ export function ChangesList({ repoPath }: { repoPath: string }) {
     const entry = lists[targetArea][index]
     if (entry) setView({ selectedFile: targetFor(entry) })
     const container = event.currentTarget
-    const focusTarget = () =>
-      container
-        .querySelector<HTMLElement>(
-          `[data-change-row="${targetArea}"][data-path="${CSS.escape(target.path)}"]`,
-        )
-        ?.focus()
-    if (index >= shown[targetArea]) {
-      // Moving past the files shown (e.g. End): show them all, then focus
-      // the row once React has rendered it.
-      setShown((s) => ({ ...s, [targetArea]: Infinity }))
-      requestAnimationFrame(focusTarget)
-    } else {
-      focusTarget()
+    const selector = `[data-change-row="${targetArea}"][data-path="${CSS.escape(target.path)}"]`
+    // The row may be off screen, and so not rendered (the lists are
+    // virtualized): scroll to it, then focus it once it's there, which can
+    // take a frame or two.
+    reveal.current[targetArea]?.(index)
+    const focusTarget = (framesLeft: number) => {
+      const row = container.querySelector<HTMLElement>(selector)
+      if (row) row.focus()
+      else if (framesLeft > 0) requestAnimationFrame(() => focusTarget(framesLeft - 1))
     }
+    focusTarget(5)
   }
 
   return (
@@ -200,9 +199,8 @@ interface PaneProps {
   setSelection: (selection: FileSelection) => void
   isFocused: (entry: ChangeEntry) => boolean
   onFocus: (entry: ChangeEntry) => void
-  /** How many files each list shows, and a way to show all of one. */
-  shown: Record<ListArea, number>
-  showAll: (area: ListArea) => void
+  /** Where each list registers its Reveal function. */
+  reveal: RefObject<Partial<Record<ListArea, Reveal>>>
 }
 
 /** One of the two lists: header with buttons, then its files. */
@@ -218,8 +216,23 @@ function FileListPane(props: PaneProps) {
     const wanted = new Set(paths)
     return entries.filter((e) => wanted.has(e.path))
   }
-  const visible = entries.slice(0, props.shown[area])
-  const hidden = entries.length - visible.length
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
+  const virtualizer = useVirtualizer({
+    count: entries.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 15,
+    // Conflicts are listed above the files, in the same scroll area.
+    scrollMargin: listRef.current?.offsetTop ?? 0,
+  })
+  useEffect(() => {
+    const reveals = props.reveal.current
+    reveals[area] = (index) => virtualizer.scrollToIndex(index)
+    return () => {
+      delete reveals[area]
+    }
+  }, [props.reveal, area, virtualizer])
   const staged = area === 'staged'
   const title = staged ? 'Staged' : 'Unstaged'
 
@@ -337,7 +350,10 @@ function FileListPane(props: PaneProps) {
       </div>
 
       <div
-        className="min-h-0 flex-1 overflow-y-auto py-1"
+        ref={scrollRef}
+        // relative: the file list's offsetTop (the virtualizer's
+        // scrollMargin) is then measured from the top of this scroll area.
+        className="relative min-h-0 flex-1 overflow-y-auto py-1"
         // When the list is empty its only content is a hint, which can be
         // taller than a short pane. Nothing inside is focusable then, so make
         // the scroll area itself focusable, letting keyboard users scroll it.
@@ -355,8 +371,9 @@ function FileListPane(props: PaneProps) {
                 : 'No changes. Your working tree is clean.'}
           </p>
         ) : (
-          <ul>
-            {visible.map((entry) => {
+          <ul ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+            {virtualizer.getVirtualItems().map((item) => {
+              const entry = entries[item.index]!
               // The same as filesForRow (file-selection.ts), without
               // re-filtering the whole list for every row.
               const files = selectedSet.has(entry.path) ? selected : [entry.path]
@@ -368,6 +385,11 @@ function FileListPane(props: PaneProps) {
                   repoPath={repoPath}
                   entry={entry}
                   navArea={area}
+                  position={{
+                    top: item.start - virtualizer.options.scrollMargin,
+                    index: item.index,
+                    count: entries.length,
+                  }}
                   selected={selection.area === area && selection.paths.has(entry.path)}
                   focused={props.isFocused(entry)}
                   onClick={(event) => {
@@ -416,16 +438,6 @@ function FileListPane(props: PaneProps) {
                 </Row>
               )
             })}
-            {hidden > 0 && (
-              <li className="flex items-center gap-2 px-3 py-2 text-xs text-muted-foreground">
-                <span>
-                  {hidden.toLocaleString()} more {hidden === 1 ? 'file' : 'files'} not shown.
-                </span>
-                <Button size="sm" variant="outline" onClick={() => props.showAll(area)}>
-                  Show all
-                </Button>
-              </li>
-            )}
           </ul>
         )}
       </div>
@@ -479,6 +491,8 @@ function Row(props: {
   entry: ChangeEntry
   /** The list this row is in, for arrow-key moves (not set for conflicts). */
   navArea?: ListArea
+  /** Where a virtualized row goes, and its place in the list for screen readers. */
+  position?: { top: number; index: number; count: number }
   /** Part of the multi-selection. */
   selected: boolean
   /** The file whose diff is shown. */
@@ -498,7 +512,16 @@ function Row(props: {
       className={cn(
         'group/row flex items-center gap-2 pr-1 pl-3 text-sm',
         highlighted ? 'bg-accent' : 'hover:bg-accent/50',
+        props.position && 'absolute inset-x-0 top-0',
       )}
+      style={
+        props.position
+          ? { height: ROW_HEIGHT, transform: `translateY(${props.position.top}px)` }
+          : undefined
+      }
+      // Only the rows on screen exist, so say where this one is in the whole list.
+      aria-posinset={props.position ? props.position.index + 1 : undefined}
+      aria-setsize={props.position?.count}
     >
       <FileMenu repo={props.repoPath} path={props.entry.path} extraItems={props.menuItems}>
         <button
