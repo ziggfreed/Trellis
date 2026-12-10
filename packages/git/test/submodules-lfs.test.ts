@@ -3,11 +3,14 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  forgetLfsVersion,
+  getBisectState,
   getLfsPatterns,
   getLfsVersion,
   getSubmodules,
   lfsTrack,
   lfsUntrack,
+  onGitCommand,
   parseGitmodules,
   parseLfsLocks,
   parseLfsPatterns,
@@ -121,5 +124,48 @@ describe('Git LFS', () => {
     expect(await getLfsPatterns(r.path)).toEqual(['*.psd'])
     await lfsUntrack(r.path, '*.psd')
     expect(await getLfsPatterns(r.path)).toEqual([])
+  })
+})
+
+/** The git commands `work` runs. */
+async function commandsRunBy(work: () => Promise<unknown>): Promise<string[][]> {
+  const seen: string[][] = []
+  const stop = onGitCommand((event) => seen.push([...event.args]))
+  try {
+    await work()
+  } finally {
+    stop()
+  }
+  return seen
+}
+
+describe('refresh reads that usually have nothing to say', () => {
+  it('finds no submodules without starting git when there is no .gitmodules', async () => {
+    const r = await repo()
+    await getSubmodules(r.path) // warm up anything cached per repository
+    expect(await commandsRunBy(() => getSubmodules(r.path))).toEqual([])
+  })
+
+  it('finds no bisect without starting git when none is running', async () => {
+    const r = await repo()
+    // Where the git folder and BISECT_LOG are is looked up (and remembered) first.
+    await getBisectState(r.path)
+    await getBisectState(r.path)
+    const commands = await commandsRunBy(async () => {
+      expect(await getBisectState(r.path)).toBeNull()
+    })
+    expect(commands).toEqual([])
+  })
+
+  it('asks for the git-lfs version only once', async () => {
+    const r = await repo()
+    forgetLfsVersion()
+    const first = await getLfsVersion(r.path)
+    const commands = await commandsRunBy(async () => {
+      expect(await getLfsVersion(r.path)).toBe(first)
+    })
+    // A version found is remembered; "not installed" may be asked again later.
+    if (first !== null) expect(commands).toEqual([])
+    forgetLfsVersion()
   })
 })

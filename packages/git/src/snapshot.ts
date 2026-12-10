@@ -25,7 +25,7 @@ import { copyFile, mkdtemp, rm, unlink } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { GitError, runGit } from './run-git'
+import { GitError, runGit, withGitContext } from './run-git'
 import { gitDir, gitPath } from './git-paths'
 import type { Snapshot, SnapshotHead } from './types'
 
@@ -108,7 +108,16 @@ async function writeWorktreeTree(repoPath: string, untracked: boolean): Promise<
  * stashing them away, plugin commands) ask for them. Leaving them out also
  * means undo leaves untracked files alone.
  */
-export async function createSnapshot(
+export function createSnapshot(
+  repoPath: string,
+  options: { worktree: boolean; untracked?: boolean },
+): Promise<Snapshot> {
+  // Labelled in the command log, so its write-tree and `add` (into a
+  // temporary index) aren't mistaken for part of the operation itself.
+  return withGitContext({ purpose: 'undo snapshot' }, () => snapshotNow(repoPath, options))
+}
+
+async function snapshotNow(
   repoPath: string,
   options: { worktree: boolean; untracked?: boolean },
 ): Promise<Snapshot> {

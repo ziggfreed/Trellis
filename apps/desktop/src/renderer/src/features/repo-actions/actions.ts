@@ -61,45 +61,50 @@ export function fetchRemote(repo: string, remote: string) {
 }
 
 export async function pull(repo: string, rebase = false) {
-  const status = await getStatus(repo)
-  if (!status.branch.upstream) {
-    toast.error('This branch has no upstream branch to pull from. Push it first to create one.')
-    return
-  }
+  // Tracked (so the buttons are disabled) before reading the status, which
+  // can take seconds on a big repository: the click shows at once.
   await runAction(repo, () =>
-    trackOperation(repo, `Pulling from ${status.branch.upstream}`, (id) =>
-      api.invoke('repo:pull', id, repo, { rebase }),
-    ),
+    trackOperation(repo, 'Pulling', async (id, setLabel) => {
+      const status = await getStatus(repo)
+      if (!status.branch.upstream) {
+        toast.error('This branch has no upstream branch to pull from. Push it first to create one.')
+        return
+      }
+      setLabel(`Pulling from ${status.branch.upstream}`)
+      return api.invoke('repo:pull', id, repo, { rebase })
+    }),
   )
 }
 
 export async function push(repo: string, options: { force?: boolean } = {}) {
-  const [status, remotes] = await Promise.all([getStatus(repo), getRemotes(repo)])
-  const plan = planPush(status.branch, remotes)
-  if (!plan.ok) {
-    toast.error(plan.reason)
-    return
-  }
-  const { request } = plan
-  const target = `${request.remote}/${request.remoteBranch ?? request.branch}`
-  if (options.force) {
-    const ok = await confirmDialog({
-      title: `Force push ${request.branch} to ${target}?`,
-      description:
-        'This replaces the remote branch with yours. It only goes ahead if nobody else has pushed since your last fetch (“force with lease”), but commits you don’t have locally may still be lost.',
-      confirmLabel: 'Force push',
-      destructive: true,
-    })
-    if (!ok) return
-  }
-  await runAction(
-    repo,
-    () =>
-      trackOperation(repo, `Pushing ${request.branch} to ${target}`, (id) =>
-        api.invoke('repo:push', id, repo, { ...request, force: options.force === true }),
-      ),
-    { success: `Pushed to ${target}` },
+  let target = ''
+  // Tracked from the start for the same reason as pull.
+  const pushed = await runAction(repo, () =>
+    trackOperation(repo, 'Preparing to push', async (id, setLabel) => {
+      const [status, remotes] = await Promise.all([getStatus(repo), getRemotes(repo)])
+      const plan = planPush(status.branch, remotes)
+      if (!plan.ok) {
+        toast.error(plan.reason)
+        return false
+      }
+      const { request } = plan
+      target = `${request.remote}/${request.remoteBranch ?? request.branch}`
+      if (options.force) {
+        const ok = await confirmDialog({
+          title: `Force push ${request.branch} to ${target}?`,
+          description:
+            'This replaces the remote branch with yours. It only goes ahead if nobody else has pushed since your last fetch (“force with lease”), but commits you don’t have locally may still be lost.',
+          confirmLabel: 'Force push',
+          destructive: true,
+        })
+        if (!ok) return false
+      }
+      setLabel(`Pushing ${request.branch} to ${target}`)
+      await api.invoke('repo:push', id, repo, { ...request, force: options.force === true })
+      return true
+    }),
   )
+  if (pushed) toast.success(`Pushed to ${target}`)
 }
 
 /**

@@ -6,9 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fetch = vi.fn()
-vi.mock('@trellis/git', () => ({ fetch: (...args: unknown[]) => fetch(...args) }))
+vi.mock('@trellis/git', () => ({
+  fetch: (...args: unknown[]) => fetch(...args),
+  withGitContext: (_context: unknown, work: () => Promise<unknown>) => work(),
+}))
 
 const { AutoFetcher, FETCH_TIMEOUT_MS, NO_PROMPTS } = await import('./auto-fetch')
+const { runExclusive } = await import('./repo-queue')
 
 /** A fetch that only finishes when its signal is aborted (like git waiting for a login). */
 function hangingFetch(_repo: string, _remote: string, options: { signal: AbortSignal }) {
@@ -56,6 +60,26 @@ describe('AutoFetcher', () => {
     await vi.advanceTimersByTimeAsync(FETCH_TIMEOUT_MS)
     expect(fetched).toEqual(['/fine'])
     expect(log).toHaveBeenCalledWith(expect.stringContaining('/stuck was stopped'))
+    fetcher.dispose()
+  })
+
+  it('gives way to an operation the user starts, without logging it as a problem', async () => {
+    fetch.mockImplementationOnce(hangingFetch)
+    const fetched: string[] = []
+    const log = vi.fn()
+    const fetcher = new AutoFetcher(
+      () => ['/repo'],
+      (repo) => fetched.push(repo),
+      log,
+    )
+    fetcher.configure(1)
+    await vi.advanceTimersByTimeAsync(60_000)
+    // The user clicks Pull while the background fetch hangs: it runs straight away.
+    const pull = runExclusive('/repo', async () => 'pulled')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await pull).toBe('pulled')
+    expect(fetched).toEqual([])
+    expect(log).not.toHaveBeenCalled()
     fetcher.dispose()
   })
 

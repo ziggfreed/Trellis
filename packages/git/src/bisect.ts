@@ -12,7 +12,9 @@
  * refs/bisect/skip-<sha>), so the state can always be read back from the
  * repository, whoever started the bisect.
  */
+import { existsSync } from 'node:fs'
 import { runGit } from './run-git'
+import { gitPath } from './git-paths'
 import type { BisectState } from './types'
 
 /** Parse `git for-each-ref --format=%(refname)%00%(objectname) refs/bisect/`. */
@@ -36,6 +38,9 @@ export function parseBisectRefs(output: string): {
 
 /** Where a bisect is up to, or null when none is running. */
 export async function getBisectState(repoPath: string): Promise<BisectState | null> {
+  // Git keeps BISECT_LOG for as long as a bisect runs. Checking for it first
+  // spares a git command on every refresh (the usual case: no bisect).
+  if (!existsSync(await gitPath(repoPath, 'BISECT_LOG'))) return null
   // `git bisect log` fails when no bisect is running.
   const log = await runGit(['bisect', 'log'], { cwd: repoPath, okExitCodes: [0, 1, 128] })
   if (log.exitCode !== 0) return null

@@ -13,8 +13,37 @@ import { join } from 'node:path'
 import { runGit } from './run-git'
 import type { LfsLock } from './types'
 
-/** The `git lfs` version, or null when it isn't installed. */
+/** How long a "not installed" answer is trusted before asking again. */
+export const LFS_MISSING_RECHECK_MS = 60_000
+
+/** The last answer from `git lfs version`, and when it was asked. */
+let lfsVersionCache: { version: Promise<string | null>; at: number } | null = null
+
+/**
+ * The `git lfs` version, or null when it isn't installed.
+ *
+ * Remembered, because the LFS panel asks on every refresh and the answer
+ * only changes when git-lfs is installed or updated. A version found is
+ * kept until the app restarts; "not installed" is asked again after
+ * LFS_MISSING_RECHECK_MS, so installing it while Trellis runs still shows.
+ */
 export async function getLfsVersion(repoPath: string): Promise<string | null> {
+  const cached = lfsVersionCache
+  if (cached) {
+    const version = await cached.version
+    if (version !== null || Date.now() - cached.at < LFS_MISSING_RECHECK_MS) return version
+  }
+  const version = readLfsVersion(repoPath)
+  lfsVersionCache = { version, at: Date.now() }
+  return version
+}
+
+/** Forget the remembered git-lfs version (after installing it, and for tests). */
+export function forgetLfsVersion(): void {
+  lfsVersionCache = null
+}
+
+async function readLfsVersion(repoPath: string): Promise<string | null> {
   try {
     const result = await runGit(['lfs', 'version'], { cwd: repoPath, okExitCodes: [0, 1] })
     const match = /git-lfs\/(\S+)/.exec(result.stdout)

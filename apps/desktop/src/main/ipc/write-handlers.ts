@@ -15,7 +15,7 @@
 import { basename } from 'node:path'
 import * as git from '@trellis/git'
 import type { CheckoutTarget, IpcArgs, IpcChannel, IpcResult } from '@shared/ipc'
-import { runExclusive } from '../services/repo-queue'
+import { interactive, runExclusive } from '../services/repo-queue'
 import { endOperation, startOperation } from '../services/operations'
 import { respond } from '../services/auth-prompts'
 import type { CommandLog } from '../services/command-log'
@@ -179,7 +179,7 @@ export function createWriteHandlers(commandLog: CommandLog, sendProgress: Progre
       assertString(path, 'path')
       assertString(file, 'file')
       assertOneOf(area, ['staged', 'unstaged', 'untracked'] as const, 'area')
-      return git.getFilePatch(path, file, area)
+      return interactive(() => git.getFilePatch(path, file, area))
     },
 
     'repo:applyPatch': (path, patch, action) => {

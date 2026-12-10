@@ -32,4 +32,4 @@ Trellis runs ordinary git commands. To see them, click **Git log** in the status
 
 ![The git log panel](images/git-log.png)
 
-Each line shows when a command ran, in which repository, how long it took and whether it worked. Click a command to copy it. Commands that only look at the repository (such as `git status`) are hidden unless you tick **Show read-only commands**. This is handy for learning git, and for working out what happened when something fails.
+Each line shows when a command ran, in which repository, how long it took and whether it worked. If a command had to wait for others to finish before it could start, the wait is shown too ("+300 ms waiting"): that means Trellis was doing a lot at once, rather than git being slow. A tag says why Trellis ran a command when that isn't obvious, such as **undo snapshot** (what makes undo possible) or **background fetch**. Click a command to copy it. Commands that only look at the repository (such as `git status`) and Trellis's own bookkeeping are hidden unless you tick **Show read-only commands**. This is handy for learning git, and for working out what happened when something fails.

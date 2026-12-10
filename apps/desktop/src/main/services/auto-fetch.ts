@@ -24,7 +24,7 @@
  * heavy on disk); one round runs as soon as the window is shown again.
  */
 import * as git from '@trellis/git'
-import { runExclusive } from './repo-queue'
+import { runInBackground } from './repo-queue'
 
 /** Environment for background fetches: no prompts of any kind. Exported for tests. */
 export const NO_PROMPTS = {
@@ -133,22 +133,36 @@ export class AutoFetcher {
     if (this.fetching.has(repo)) return // e.g. a tab switch while its round is running
     this.fetching.add(repo)
     this.lastFetched.set(repo, Date.now())
-    const controller = new AbortController()
     let timedOut = false
     try {
-      await runExclusive(repo, () => {
+      // In the background queue: a pull, push or anything else the user
+      // starts on this repository cancels it (see repo-queue.ts).
+      await runInBackground(repo, (cancelled) => {
         // The time limit starts when the fetch does, not while it waits in the queue.
+        const controller = new AbortController()
+        const stop = () => controller.abort()
+        cancelled.addEventListener('abort', stop, { once: true })
+        if (cancelled.aborted) stop()
         const timer = setTimeout(() => {
           timedOut = true
-          controller.abort()
+          stop()
         }, FETCH_TIMEOUT_MS)
         return git
-          .fetch(repo, 'all', { env: NO_PROMPTS, background: true, signal: controller.signal })
-          .finally(() => clearTimeout(timer))
+          .withGitContext({ purpose: 'background fetch' }, () =>
+            git.fetch(repo, 'all', {
+              env: NO_PROMPTS,
+              background: true,
+              signal: controller.signal,
+            }),
+          )
+          .finally(() => {
+            clearTimeout(timer)
+            cancelled.removeEventListener('abort', stop)
+          })
       })
       this.onFetched(repo)
     } catch {
-      // Offline, or credentials needed: try again next time.
+      // Offline, credentials needed, or the user started something: try again next time.
       if (timedOut) {
         this.log(
           `Background fetch of ${repo} was stopped after ${FETCH_TIMEOUT_MS / 60_000} minutes without finishing.`,

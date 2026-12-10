@@ -4,6 +4,12 @@
  * copy a command to run it yourself). Read-only commands like `status` run
  * constantly, so they're hidden unless you ask for them.
  *
+ * Each row shows how long git ran and, when it's noticeable, how long the
+ * command waited for a free place first (see MAX_RUNNING_GIT in
+ * packages/git), plus why Trellis ran it when that's not obvious ("undo
+ * snapshot", "background fetch"). That tells "git is slow" apart from
+ * "Trellis is doing too much at once".
+ *
  * Toggle with the "Git log" button in the status bar or Ctrl+`.
  */
 import { useEffect, useMemo, useRef } from 'react'
@@ -16,6 +22,22 @@ import { useCommandLogStore } from './command-log-store'
 import { formatCommand } from './format-command'
 
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: 'medium' })
+
+/** Waits shorter than this are noise, not worth a mention. */
+const QUEUED_NOTEWORTHY_MS = 50
+
+/** Whether a command's wait for a free place is worth showing. */
+function showQueued(queuedMs: number | undefined): queuedMs is number {
+  return (queuedMs ?? 0) >= QUEUED_NOTEWORTHY_MS
+}
+
+/** Tooltip for the timing column. */
+function timingTitle(durationMs: number, queuedMs: number | undefined): string {
+  const ran = `git ran for ${durationMs} ms`
+  return showQueued(queuedMs)
+    ? `${ran}, after waiting ${queuedMs} ms for other git commands to finish`
+    : ran
+}
 
 export function CommandLogPanel() {
   const { entries, open, showReadOnly, setOpen, setShowReadOnly } = useCommandLogStore()
@@ -88,8 +110,21 @@ export function CommandLogPanel() {
                 {repoNames.get(entry.cwd.replaceAll('\\', '/')) ?? ''}
               </span>
               <span className="min-w-0 flex-1 truncate">{command}</span>
-              <span className="shrink-0 text-muted-foreground tabular-nums">
+              {entry.purpose && (
+                <span className="shrink-0 rounded bg-muted px-1 font-sans text-muted-foreground">
+                  {entry.purpose}
+                </span>
+              )}
+              <span
+                className="shrink-0 text-muted-foreground tabular-nums"
+                title={timingTitle(entry.durationMs, entry.queuedMs)}
+              >
                 {entry.durationMs} ms
+                {showQueued(entry.queuedMs) && (
+                  // Time spent waiting for a free place, not running: says
+                  // too much was going on at once, rather than a slow command.
+                  <span className="text-brand"> +{entry.queuedMs} ms waiting</span>
+                )}
               </span>
               <span
                 className={cn(

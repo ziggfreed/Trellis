@@ -28,17 +28,42 @@ const READ_ONLY = new Set([
   'symbolic-ref',
   'ls-files',
   'check-ref-format',
+  'ls-remote',
+  'merge-base',
+  'cherry',
+  'blame',
+  'shortlog',
+  'name-rev',
+  'describe',
+  'check-ignore',
+  'grep',
+  'var',
+  'version',
 ])
+
+/**
+ * Commands Trellis runs for its own bookkeeping, labelled by withGitContext
+ * in packages/git. Hidden with the read-only ones: an undo snapshot's
+ * `write-tree` showing up next to a pull looked like part of the pull.
+ */
+const BOOKKEEPING = new Set(['undo snapshot', 'change check'])
 
 /** Is this a command that only reads? `args` exclude the global `-c` options. */
 export function isReadOnlyCommand(args: readonly string[]): boolean {
   const [command, sub] = args
   if (command === undefined) return true
   if (READ_ONLY.has(command)) return true
-  if (command === 'stash') return sub === 'list'
-  if (command === 'remote') return sub === '-v' || sub === undefined
-  if (command === 'config') return args.includes('--get')
+  if (command === 'stash') return sub === 'list' || sub === 'show'
+  if (command === 'remote') return sub === '-v' || sub === undefined || sub === 'get-url'
+  if (command === 'config')
+    return ['--get', '--get-all', '--get-regexp', '--list', '-l'].some((flag) =>
+      args.includes(flag),
+    )
   if (command === 'credential') return true
+  if (command === 'worktree') return sub === 'list'
+  if (command === 'bisect') return sub === 'log' || sub === 'visualize'
+  if (command === 'submodule') return sub === 'status'
+  if (command === 'lfs') return sub === 'version' || sub === 'locks' || sub === 'env'
   return false
 }
 
@@ -56,7 +81,11 @@ export class CommandLog {
         args: [...event.args],
         exitCode: event.exitCode,
         durationMs: event.durationMs,
-        readOnly: isReadOnlyCommand(event.args),
+        queuedMs: event.queuedMs,
+        ...(event.purpose ? { purpose: event.purpose } : {}),
+        readOnly:
+          isReadOnlyCommand(event.args) ||
+          (event.purpose !== undefined && BOOKKEEPING.has(event.purpose)),
         ...(event.error ? { error: event.error } : {}),
       }
       this.entries.push(entry)

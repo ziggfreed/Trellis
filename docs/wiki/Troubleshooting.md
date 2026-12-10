@@ -37,7 +37,8 @@ Until the builds are signed, Windows shows "Windows protected your PC" (click **
 Trellis refreshes a repository when its files change, and each refresh runs git. It limits this to about once a second per repository, skips gitignored files, and stops entirely while its window is minimised. If it still seems busy:
 
 - Open the **Git log** (`` Ctrl+` ``). If commands keep scrolling past while you do nothing, something keeps changing the repository's files.
-- Look at the **diagnostics** (below): a line like "changed 30 times in a minute" names the repository.
+- Look at the **diagnostics** (below): a line like "changed 30 times in a minute" names the repository, and "waited 4.2 s for earlier operations to finish" means an operation was queued behind another one.
+- In the **Git log**, tick **Show read-only commands** and look at the times: a large "waiting" figure means too much was running at once; a large time on its own means git itself was slow (a big repository, or antivirus scanning git).
 - Folders that change all the time (build output, caches, logs) should be in `.gitignore`; then Trellis ignores them.
 - Close tabs you're not using: Trellis only watches open repositories.
 

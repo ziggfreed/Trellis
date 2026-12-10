@@ -7,7 +7,7 @@
  */
 import * as git from '@trellis/git'
 import type { IpcArgs, IpcResult } from '@shared/ipc'
-import { runExclusive } from '../services/repo-queue'
+import { interactive, runExclusive } from '../services/repo-queue'
 import { remoteOperation, type ProgressSender } from './write-handlers'
 import {
   assertDiffTarget,
@@ -118,7 +118,7 @@ export function createContentHandlers(sendProgress: ProgressSender): ContentHand
     'repo:getImageDiff': (path, target) => {
       assertString(path, 'path')
       assertDiffTarget(target)
-      return git.getImageDiff(path, target)
+      return interactive(() => git.getImageDiff(path, target))
     },
 
     // --- Bisect ----------------------------------------------------------------

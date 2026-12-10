@@ -319,8 +319,20 @@ export interface GitCommandEntry {
   args: string[]
   /** null if git couldn't be started or was stopped. */
   exitCode: number | null
+  /** How long git ran. */
   durationMs: number
-  /** True for commands that only read (status, log...), hidden by default. */
+  /**
+   * How long it waited for a free place before starting (Trellis runs only
+   * a few git commands at once). A high number means too much at once, not
+   * a slow command.
+   */
+  queuedMs: number
+  /** Why Trellis ran it, when that isn't the obvious reason, e.g. "undo snapshot". */
+  purpose?: string
+  /**
+   * True for commands that only read (status, log...) and for Trellis's own
+   * bookkeeping (undo snapshots, change checks), hidden by default.
+   */
   readOnly: boolean
   /** Why it failed (git's error message), for failed commands only. */
   error?: string
