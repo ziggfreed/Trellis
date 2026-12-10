@@ -14,6 +14,7 @@
  * output into typed objects. Prefer adding a new high-level function over
  * calling `runGit` directly from the app.
  */
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { existsSync } from 'node:fs'
 
@@ -92,6 +93,15 @@ export interface GitCommandEvent {
   exitCode: number | null
   durationMs: number
   /**
+   * How long it waited for one of the MAX_RUNNING_GIT places before it
+   * started, in milliseconds (0 for streaming commands, which don't wait).
+   * Separate from durationMs so a slow moment can be blamed correctly: git
+   * itself being slow, or too many commands at once.
+   */
+  queuedMs: number
+  /** Why Trellis ran it, when the caller said (see withGitContext), e.g. "undo snapshot". */
+  purpose?: string
+  /**
    * Why it failed (git's error output, progress lines dropped), or undefined
    * if it succeeded. An exit code the caller expects (some commands use 1 to
    * mean "no") isn't a failure.
@@ -109,6 +119,35 @@ const listeners = new Set<GitCommandListener>()
 export function onGitCommand(listener: GitCommandListener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
+}
+
+/**
+ * Facts about the work a git command belongs to, set with `withGitContext`
+ * around a piece of work rather than passed to every function: the git
+ * helpers call each other deeply, and threading an option through all of
+ * them for what is only scheduling and logging would touch every file.
+ */
+export interface GitContext {
+  /**
+   * 'interactive': someone is waiting for it right now (the diff of a file
+   * they clicked, a pull they started). These commands go ahead of the
+   * queue, and one place is kept free for them (see takeSlot), so they
+   * aren't stuck behind a dozen refresh reads for panels nobody's looking at.
+   */
+  priority?: 'interactive'
+  /** Why the commands run, shown in the command log (e.g. "undo snapshot"). */
+  purpose?: string
+}
+
+const gitContext = new AsyncLocalStorage<GitContext>()
+
+/**
+ * Run `work` with `context` applying to every git command it starts,
+ * including ones started after awaits (AsyncLocalStorage follows the async
+ * chain). Nested calls add to the outer context.
+ */
+export function withGitContext<T>(context: GitContext, work: () => Promise<T>): Promise<T> {
+  return gitContext.run({ ...gitContext.getStore(), ...context }, work)
 }
 
 /**
@@ -219,8 +258,16 @@ export function spawnGit(
     windowsHide: true,
   })
   track(child)
+  const purpose = gitContext.getStore()?.purpose
   child.on('exit', (code) => {
-    const event = { args, cwd: options.cwd, exitCode: code, durationMs: Date.now() - started }
+    const event: GitCommandEvent = {
+      args,
+      cwd: options.cwd,
+      exitCode: code,
+      durationMs: Date.now() - started,
+      queuedMs: 0,
+      ...(purpose ? { purpose } : {}),
+    }
     for (const listener of listeners) listener(event)
   })
   return child
@@ -245,18 +292,28 @@ const OUTPUT_GRACE_MS = 250
  * can stay open while paused, and would hold a place for nothing.
  */
 export const MAX_RUNNING_GIT = 8
+/**
+ * Places only interactive commands may use (see GitContext.priority): even
+ * when ordinary commands fill every other place with something slow, the
+ * file someone clicked starts at once.
+ */
+export const RESERVED_FOR_INTERACTIVE = 1
 /** A queue this long is worth a line in the diagnostics log (see onGitBacklog). */
 export const BACKLOG_WARNING = 40
 const BACKLOG_WARNING_EVERY_MS = 60_000
 
 let slotsInUse = 0
-const waiting: { start: () => void }[] = []
+/** Commands waiting for a place: interactive ones are always started first. */
+const waiting: { interactive: QueueEntry[]; normal: QueueEntry[] } = { interactive: [], normal: [] }
+interface QueueEntry {
+  start: () => void
+}
 let backlogListener: (queued: number) => void = () => {}
 let lastBacklogWarning = -Infinity
 
 /** How many git commands are waiting for one of the MAX_RUNNING_GIT places. */
 export function queuedGitCommands(): number {
-  return waiting.length
+  return waiting.interactive.length + waiting.normal.length
 }
 
 /**
@@ -267,16 +324,39 @@ export function onGitBacklog(listener: (queued: number) => void): void {
   backlogListener = listener
 }
 
+/** Whether a command of this kind may take a place now. */
+function hasRoom(interactive: boolean): boolean {
+  return slotsInUse < (interactive ? MAX_RUNNING_GIT : MAX_RUNNING_GIT - RESERVED_FOR_INTERACTIVE)
+}
+
+/** Start waiting commands while there's room, interactive ones first. */
+function startWaiting(): void {
+  for (;;) {
+    const next =
+      waiting.interactive.length > 0 && hasRoom(true)
+        ? waiting.interactive.shift()
+        : waiting.normal.length > 0 && hasRoom(false)
+          ? waiting.normal.shift()
+          : undefined
+    if (!next) return
+    next.start()
+  }
+}
+
 /** Wait for a place to run git; rejects if `signal` aborts first. */
 function takeSlot(args: readonly string[], signal?: AbortSignal): Promise<void> {
   if (signal?.aborted)
     return Promise.reject(new GitError(`git ${args.join(' ')} was cancelled`, args))
-  if (slotsInUse < MAX_RUNNING_GIT) {
+  const interactive = gitContext.getStore()?.priority === 'interactive'
+  const queue = interactive ? waiting.interactive : waiting.normal
+  // Joining an empty queue with room to spare: start now. (If others are
+  // already waiting, take a turn behind them, so nothing jumps its own kind.)
+  if (queue.length === 0 && hasRoom(interactive)) {
     slotsInUse++
     return Promise.resolve()
   }
   return new Promise((resolve, reject) => {
-    const entry = {
+    const entry: QueueEntry = {
       start: () => {
         signal?.removeEventListener('abort', onAbort)
         slotsInUse++
@@ -284,25 +364,23 @@ function takeSlot(args: readonly string[], signal?: AbortSignal): Promise<void> 
       },
     }
     const onAbort = () => {
-      const index = waiting.indexOf(entry)
-      if (index !== -1) waiting.splice(index, 1)
+      const index = queue.indexOf(entry)
+      if (index !== -1) queue.splice(index, 1)
       reject(new GitError(`git ${args.join(' ')} was cancelled`, args))
     }
     signal?.addEventListener('abort', onAbort, { once: true })
-    waiting.push(entry)
-    if (
-      waiting.length >= BACKLOG_WARNING &&
-      Date.now() - lastBacklogWarning >= BACKLOG_WARNING_EVERY_MS
-    ) {
+    queue.push(entry)
+    const queued = queuedGitCommands()
+    if (queued >= BACKLOG_WARNING && Date.now() - lastBacklogWarning >= BACKLOG_WARNING_EVERY_MS) {
       lastBacklogWarning = Date.now()
-      backlogListener(waiting.length)
+      backlogListener(queued)
     }
   })
 }
 
 function releaseSlot(): void {
   slotsInUse--
-  waiting.shift()?.start()
+  startWaiting()
 }
 
 /** Run git and return stdout as raw bytes. */
@@ -310,18 +388,24 @@ export async function runGitBuffer(
   args: readonly string[],
   options: RunGitOptions,
 ): Promise<GitResult<Buffer>> {
+  const queuedAt = Date.now()
   await takeSlot(args, options.signal)
   try {
-    return await startGit(args, options)
+    return await startGit(args, options, Date.now() - queuedAt)
   } finally {
     releaseSlot()
   }
 }
 
 /** Run git now (runGitBuffer, once it has a place). */
-function startGit(args: readonly string[], options: RunGitOptions): Promise<GitResult<Buffer>> {
+function startGit(
+  args: readonly string[],
+  options: RunGitOptions,
+  queuedMs: number,
+): Promise<GitResult<Buffer>> {
   const okExitCodes = options.okExitCodes ?? [0]
   const started = Date.now()
+  const purpose = gitContext.getStore()?.purpose
 
   // Node's own `signal` option only kills git.exe; on Windows we stop the
   // whole process tree ourselves instead (see `stop`).
@@ -360,6 +444,8 @@ function startGit(args: readonly string[], options: RunGitOptions): Promise<GitR
         cwd: options.cwd,
         exitCode,
         durationMs: Date.now() - started,
+        queuedMs,
+        ...(purpose ? { purpose } : {}),
         ...(error ? { error } : {}),
       }
       for (const listener of listeners) listener(event)

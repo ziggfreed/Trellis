@@ -2,12 +2,15 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   GitError,
   MAX_RUNNING_GIT,
+  RESERVED_FOR_INTERACTIVE,
   errorDetail,
   onGitCommand,
   queuedGitCommands,
   runGit,
   runningGitProcesses,
   spawnGit,
+  withGitContext,
+  type GitCommandEvent,
 } from '../src'
 import { createTempRepo, type TempRepo } from './helpers'
 
@@ -124,7 +127,8 @@ describe('runGit', () => {
 
   it('drops a queued command that is cancelled before it starts', async () => {
     repo = await createTempRepo()
-    const busy = Array.from({ length: MAX_RUNNING_GIT }, () =>
+    // Fill every place ordinary commands may use.
+    const busy = Array.from({ length: MAX_RUNNING_GIT - RESERVED_FOR_INTERACTIVE }, () =>
       runGit(['-c', 'alias.nap=!sleep 0.4', 'nap'], { cwd: repo!.path }),
     )
     const controller = new AbortController()
@@ -135,6 +139,37 @@ describe('runGit', () => {
     await expect(queuedRun).rejects.toThrow('cancelled')
     expect(queuedGitCommands()).toBe(0)
     await Promise.all(busy)
+  })
+
+  it('starts interactive commands ahead of a queue of ordinary ones', async () => {
+    repo = await createTempRepo()
+    const nap = () => runGit(['-c', 'alias.nap=!sleep 0.6', 'nap'], { cwd: repo!.path })
+    // More ordinary commands than there are places: some have to wait.
+    const busy = Array.from({ length: MAX_RUNNING_GIT + 4 }, nap)
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(queuedGitCommands()).toBeGreaterThan(0)
+    const started = Date.now()
+    await withGitContext({ priority: 'interactive' }, () =>
+      runGit(['rev-parse', '--git-dir'], { cwd: repo!.path }),
+    )
+    // Done well before even the first naps finish, let alone the queued ones.
+    expect(Date.now() - started).toBeLessThan(500)
+    await Promise.all(busy)
+  })
+
+  it('reports how long a command queued and why it ran', async () => {
+    repo = await createTempRepo()
+    const events: GitCommandEvent[] = []
+    const stop = onGitCommand((event) => events.push(event))
+    await withGitContext({ purpose: 'undo snapshot' }, () =>
+      withGitContext({ priority: 'interactive' }, () =>
+        runGit(['rev-parse', '--git-dir'], { cwd: repo!.path }),
+      ),
+    )
+    await runGit(['rev-parse', '--git-dir'], { cwd: repo.path })
+    stop()
+    expect(events[0]).toMatchObject({ purpose: 'undo snapshot', queuedMs: expect.any(Number) })
+    expect(events[1]?.purpose).toBeUndefined()
   })
 
   it('stops a running command when cancelled', async () => {

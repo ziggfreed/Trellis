@@ -6,6 +6,14 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster pulls, pushes and other operations while a background fetch runs.** Anything you start now cancels a background fetch of the same repository, instead of waiting for it to finish (which could take up to two minutes on a slow remote).
+- **Pull and Push grey out the moment you click them.** They used to stay clickable for a few seconds while Trellis read the repository's status.
+- **Clicking a file or commit shows it sooner when Trellis is busy.** Git commands for things you're waiting on (the diff you clicked, an operation you started) go ahead of background refreshes, and one place is always kept free for them.
+- Refreshes run fewer git commands: no git at all to check for submodules when there's no `.gitmodules`, or for a bisect when none is running, and the git-lfs version is asked once instead of on every refresh.
+- **The git log shows where time goes.** Each command shows how long it waited before starting (when that's noticeable), and why Trellis ran it when it isn't obvious ("undo snapshot", "background fetch", "change check"). Commands that only read (like `worktree list`, `bisect log`, `lfs version`, `remote get-url`) and Trellis's own bookkeeping are now hidden with the other read-only commands, instead of looking like part of a pull. An operation that waited more than a second for earlier ones is noted in the diagnostics log.
+
 ## [0.12.0] - 2026-12-04
 
 ### Added

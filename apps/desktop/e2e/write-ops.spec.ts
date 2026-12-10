@@ -185,6 +185,13 @@ test('runs commands from the palette and lists them in the git log', async () =>
   await expect(fileRow(window, 'Staged', 'new.txt')).toBeVisible()
 
   await window.getByRole('button', { name: 'Git log' }).click()
-  await expect(window.getByTestId('command-log')).toContainText('git add -A -- new.txt')
+  const log = window.getByTestId('command-log')
+  await expect(log).toContainText('git add -A -- new.txt')
+  // The undo snapshot taken before staging is bookkeeping: hidden by
+  // default, and labelled once read-only commands are shown.
+  await expect(log).not.toContainText('undo snapshot')
+  await window.getByLabel('Show read-only commands').check()
+  await expect(log).toContainText('git write-tree')
+  await expect(log).toContainText('undo snapshot')
   await app.close()
 })

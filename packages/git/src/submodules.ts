@@ -7,6 +7,8 @@
  * commit per submodule; when the submodule's checkout moves away from it,
  * the submodule shows up as changed.
  */
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { runGit } from './run-git'
 import { remoteRunOptions, type RemoteOptions } from './write-ops'
 import type { Submodule } from './types'
@@ -45,6 +47,10 @@ export function parseGitmodules(output: string): Map<string, { path?: string; ur
 
 /** The repository's submodules (top level; nested ones show when opened as a tab). */
 export async function getSubmodules(repoPath: string): Promise<Submodule[]> {
+  // Most repositories have no .gitmodules: say so without starting git.
+  // This runs on every refresh, and a process start costs real time on
+  // Windows (antivirus often scans each one).
+  if (!existsSync(join(repoPath, '.gitmodules'))) return []
   const config = await runGit(
     ['config', '-f', '.gitmodules', '--get-regexp', '^submodule\\.'],
     { cwd: repoPath, okExitCodes: [0, 1] }, // 1: no .gitmodules / no entries

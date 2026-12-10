@@ -29,7 +29,7 @@ import { getLogPage, keepLogReaders } from '../services/log-cache'
 import { CommandLog } from '../services/command-log'
 import { AppLog } from '../services/app-log'
 import { buildDiagnostics } from '../services/diagnostics'
-import { onBusy } from '../services/repo-queue'
+import { interactive, onBusy, onSlowWait } from '../services/repo-queue'
 import { AutoFetcher } from '../services/auto-fetch'
 import type { Activity } from '../services/refresh-scheduler'
 import { ActivityTracker } from '../services/activity-tracker'
@@ -309,7 +309,7 @@ export function createHandlers(
     'repo:getCommit': (path, sha) => {
       assertString(path, 'path')
       assertSha(sha, 'sha')
-      return git.getCommitDetails(path, sha)
+      return interactive(() => git.getCommitDetails(path, sha))
     },
 
     'repo:getCommitStats': (path, shas) => {
@@ -322,7 +322,7 @@ export function createHandlers(
     'repo:getFileDiff': (path, target) => {
       assertString(path, 'path')
       assertDiffTarget(target)
-      return git.getFileDiffContents(path, target)
+      return interactive(() => git.getFileDiffContents(path, target))
     },
 
     'repo:clone': async (operationId, url, targetDir, choices) => {
@@ -416,8 +416,10 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
       plugins.manager.repoChanged(path)
     },
     {
-      filterIgnored: (path, files) => git.ignoredPaths(path, files),
-      refsState: (path) => git.refsState(path),
+      filterIgnored: (path, files) =>
+        git.withGitContext({ purpose: 'change check' }, () => git.ignoredPaths(path, files)),
+      refsState: (path) =>
+        git.withGitContext({ purpose: 'change check' }, () => git.refsState(path)),
       log: (message) => appLog.warn(message),
       // Something keeps changing this repository; worth knowing in a bug report.
       onBurst: (path, count) =>
@@ -442,6 +444,11 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
     }
   })
   onBusy((notice) => sendToAllWindows('repo:busy', notice))
+  onSlowWait(({ repoPath, label, waitedMs }) =>
+    appLog.info(
+      `${label ?? 'An operation'} in ${repoPath} waited ${(waitedMs / 1000).toFixed(1)} s for earlier operations to finish`,
+    ),
+  )
   git.onGitBacklog((queued) =>
     appLog.warn(`${queued} git commands are waiting to run; git can't keep up right now`),
   )
