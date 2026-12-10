@@ -22,10 +22,17 @@
  *   reading all of history first: 255 ms down to 33 ms on a test
  *   repository with 60,000 commits, and far more on real large ones. Git's
  *   automatic maintenance writes it, but Trellis turns that off for its
- *   background fetches (it can keep the disk busy for minutes), so
- *   `FETCH_CONFIG` asks fetches to update it instead, which is cheap.
+ *   background fetches (it can keep the disk busy for minutes), so the app
+ *   writes it itself after fetches (`writeCommitGraph` with --split only
+ *   adds the new commits, which is cheap).
+ *
+ *   Not with `fetch.writeCommitGraph`: a fetch that can't take the
+ *   commit-graph lock (another write running, or a lock file left behind
+ *   by a process that was killed) fails with exit code 128 even though the
+ *   fetch itself worked. A separate write can fail without harming the fetch.
  */
 import { existsSync } from 'node:fs'
+import { stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { runGit } from './run-git'
 import { gitPath } from './git-paths'
@@ -54,27 +61,38 @@ export async function hasCommitGraph(repoPath: string): Promise<boolean> {
   )
 }
 
+/** A lock file this old can't belong to a running commit-graph write: it was left behind. */
+export const STALE_LOCK_MS = 10 * 60_000
+
 /**
  * Write a commit-graph covering every commit reachable from a ref, with
  * changed-path filters (which also speed up a file's history). `--split`
- * adds a layer to an existing graph instead of rewriting it, so later
- * writes (after fetches, see FETCH_CONFIG) stay cheap.
+ * adds a layer to an existing graph instead of rewriting it, so writes
+ * after fetches stay cheap.
  *
- * Not cancellable on purpose: git cleans up its lock file when it finishes
- * or exits normally, but a forced stop on Windows can leave the lock behind,
- * and then no later write succeeds. It doesn't need the repository's
+ * Callers should run one at a time per repository (git refuses a second
+ * while one holds the lock). A lock file older than STALE_LOCK_MS is
+ * removed first: a write takes seconds, so it was left by a git process
+ * that was killed, and it would block every later write.
+ *
+ * Not cancellable on purpose: a forced stop (taskkill on Windows) is what
+ * leaves those lock files behind. It doesn't need the repository's
  * operation queue either: it only adds files under objects/info, behind
  * git's own lock.
  */
 export async function writeCommitGraph(repoPath: string): Promise<void> {
+  const info = await gitPath(repoPath, 'objects/info')
+  for (const lock of [
+    join(info, 'commit-graph.lock'),
+    join(info, 'commit-graphs', 'commit-graph-chain.lock'),
+  ]) {
+    const age = await stat(lock).then(
+      (s) => Date.now() - s.mtimeMs,
+      () => null,
+    )
+    if (age !== null && age > STALE_LOCK_MS) await unlink(lock).catch(() => {})
+  }
   await runGit(['commit-graph', 'write', '--reachable', '--split', '--changed-paths'], {
     cwd: repoPath,
   })
 }
-
-/**
- * Settings for commands that fetch (fetch, pull; see RunGitOptions.config):
- * keep the commit-graph up to date with the commits just downloaded, as
- * git's maintenance would.
- */
-export const FETCH_CONFIG: Readonly<Record<string, string>> = { 'fetch.writeCommitGraph': 'true' }

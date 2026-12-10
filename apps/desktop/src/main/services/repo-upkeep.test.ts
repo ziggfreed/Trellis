@@ -101,4 +101,48 @@ describe('commit-graph', () => {
     expect(git.writeCommitGraph).toHaveBeenCalledTimes(1)
     expect(log).toHaveBeenCalledWith(expect.stringContaining('disk full'))
   })
+
+  it('adds new commits after each fetch, even when a graph exists', async () => {
+    vi.mocked(git.hasCommitGraph).mockResolvedValue(true)
+    const u = upkeep()
+    await u.repoOpened('/repo')
+    expect(git.writeCommitGraph).not.toHaveBeenCalled()
+    await u.fetched('/repo')
+    expect(git.writeCommitGraph).toHaveBeenCalledTimes(1)
+  })
+
+  it('never runs two writes of one repository at once, and folds waiting ones together', async () => {
+    let running = 0
+    let most = 0
+    const finishers: (() => void)[] = []
+    vi.mocked(git.writeCommitGraph).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          running++
+          most = Math.max(most, running)
+          finishers.push(() => {
+            running--
+            resolve()
+          })
+        }),
+    )
+    const u = upkeep()
+    // Opening the tab and its background fetch finishing at the same moment
+    // used to start two writes, and the loser failed the fetch.
+    const opened = u.repoOpened('/repo')
+    await settle()
+    expect(git.writeCommitGraph).toHaveBeenCalledTimes(1)
+    // Two fetches finish while that write runs.
+    const fetchedA = u.fetched('/repo')
+    const fetchedB = u.fetched('/repo')
+    await settle()
+    expect(git.writeCommitGraph).toHaveBeenCalledTimes(1)
+    finishers.shift()!()
+    await settle()
+    // The two fetches share one write after the first.
+    expect(git.writeCommitGraph).toHaveBeenCalledTimes(2)
+    finishers.shift()!()
+    await Promise.all([opened, fetchedA, fetchedB])
+    expect(most).toBe(1)
+  })
 })

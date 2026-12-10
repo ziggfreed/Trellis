@@ -505,6 +505,14 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
   watcher.setActiveRepo(settings.get().activeTab)
   autoFetcher.setActiveRepo(settings.get().activeTab)
   const upkeep = new RepoUpkeep(git, (message) => appLog.info(message))
+  // After any successful fetch or pull (the user's, a background one or a
+  // plugin's), add the new commits to the commit-graph (see repo-upkeep.ts).
+  git.onGitCommand((event) => {
+    const command = event.args[0]
+    if (event.exitCode === 0 && (command === 'fetch' || command === 'pull')) {
+      void upkeep.fetched(event.cwd)
+    }
+  })
   const lastTab = settings.get().activeTab
   if (lastTab) void upkeep.repoOpened(lastTab)
 

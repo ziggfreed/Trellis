@@ -9,7 +9,7 @@ All notable changes to Trellis are listed here. The format follows
 ### Changed
 
 - **Much faster status on big repositories after files are touched.** When a build, editor or sync tool touches files without changing them, `git status` had to re-read all of them every time (Trellis can't let status save what it learned without risking clashes with git in your terminal). Trellis now notices a slow status and refreshes the index once in the background: about 450 ms per status down to 9 ms in a test.
-- **History opens faster on large repositories.** Fetches and pulls keep git's commit-graph file up to date, and a repository without one gets one the first time you open it. The first page of history went from 255 ms to 33 ms on a 60,000-commit test repository; ahead/behind counts and file history benefit too.
+- **History opens faster on large repositories.** Trellis keeps git's commit-graph file up to date after each fetch and pull, and a repository without one gets one the first time you open it. The first page of history went from 255 ms to 33 ms on a 60,000-commit test repository; ahead/behind counts and file history benefit too.
 - **The Changes lists render only the files on screen.** Selecting a file no longer redraws every row, so it stays quick with hundreds or thousands of changes. The 500-file limit and its **Show all** button are gone: scroll to see every file.
 - **Refreshing the history only reloads what you're looking at.** It used to reload every page you had scrolled through before showing anything new; older pages now load again as you scroll back to them.
 
