@@ -1,6 +1,6 @@
 {
   "name": "@trellis/desktop",
-  "version": "0.13.0",
+  "version": "0.13.1",
   "private": true,
   "description": "Trellis: a fast, extensible, open-source git client.",
   "license": "MIT",
