@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-10
+
 ### Changed
 
 - **Much faster status on big repositories after files are touched.** When a build, editor or sync tool touches files without changing them, `git status` had to re-read all of them every time (Trellis can't let status save what it learned without risking clashes with git in your terminal). Trellis now notices a slow status and refreshes the index once in the background: about 450 ms per status down to 9 ms in a test.
