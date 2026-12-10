@@ -44,8 +44,14 @@ test('moves a branch by dragging it from the sidebar onto a commit', async () =>
 
   const sidebar = window.getByRole('navigation', { name: 'Repository' })
   const target = window.getByTestId('commit-row').filter({ hasText: 'feature work' })
-  await sidebar.getByRole('button', { name: 'spare' }).dragTo(target)
-  await window.getByRole('menuitem', { name: /^Move spare to/ }).click()
+  const move = window.getByRole('menuitem', { name: /^Move spare to/ })
+  // Drag again until the menu shows, as in the test above: a simulated drag
+  // sometimes doesn't register on slow Windows CI machines.
+  await expect(async () => {
+    await sidebar.getByRole('button', { name: 'spare' }).dragTo(target)
+    await expect(move).toBeVisible({ timeout: 3000 })
+  }).toPass()
+  await move.click()
   await expect.poll(() => repo.git('rev-parse', 'spare').trim()).toBe(tip)
   await app.close()
 })

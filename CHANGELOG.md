@@ -6,6 +6,10 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A fetch or pull could fail with "exit code 128" (`Unable to create '…commit-graph-chain.lock': File exists`) although it had downloaded everything. This happened when it ran at the same moment as Trellis's commit-graph update, and every time after an interrupted fetch left that lock file behind. Fetches no longer update the commit-graph themselves; Trellis does it separately afterwards, and removes a lock file left behind by an interrupted git.
+
 ## [0.13.0] - 2026-12-10
 
 ### Changed
