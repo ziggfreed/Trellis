@@ -30,6 +30,7 @@ import { useLog, useRefs, useStatus } from '@/features/repos/use-repo-data'
 import { useRepoView } from '@/features/repo-view/repo-view-store'
 import { refsBySha } from '@/features/sidebar/group-refs'
 import { RefBadge } from './ref-badge'
+import { setDeepestRowNeeded } from './reload-depth'
 import { CommitDecorations, useCommitDecorations } from '@/features/plugins/commit-decorations'
 import { BisectBadge, bisectRole, useBisect } from '@/features/bisect/bisect'
 import { CommitMenu } from '@/features/repo-actions/menus'
@@ -146,6 +147,10 @@ export function CommitList({ repoPath, matches }: CommitListProps) {
     view.selectedSha !== null &&
     selectedIndex === -1 &&
     commits.length < SEEK_LIMIT
+
+  // A reload of the history only fetches the pages this needs (reload-depth.ts).
+  const deepestNeeded = Math.max(lastIndex, selectedIndex)
+  useEffect(() => setDeepestRowNeeded(repoPath, deepestNeeded), [repoPath, deepestNeeded])
 
   // Load the next page when the user scrolls near the end, or while looking
   // for a selected commit that hasn't loaded yet.

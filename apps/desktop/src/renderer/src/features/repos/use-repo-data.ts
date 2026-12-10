@@ -6,7 +6,8 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import type { CommitFilter, DiffTarget, LogOrder, LogScope } from '@shared/ipc'
 import { api } from '@/lib/api'
-import { repoKeys } from '@/lib/query-client'
+import { queryClient, repoKeys } from '@/lib/query-client'
+import { firstPageFetched, reloadHasEnough } from '@/features/history/reload-depth'
 import { writesSettled } from '@/lib/pending-writes'
 
 /** How many commits to load at a time in the history list. */
@@ -45,15 +46,34 @@ export function useStashes(path: string) {
   })
 }
 
-/** Commit history, loaded one page at a time as the user scrolls. */
+/**
+ * Commit history, loaded one page at a time as the user scrolls. A reload
+ * (after a refresh) only fetches the pages covering what's on screen; see
+ * features/history/reload-depth.ts.
+ */
 export function useLog(path: string, scope: LogScope, order: LogOrder = 'topo') {
+  const queryKey = [...repoKeys.log(path), scope, order]
+  const keyText = JSON.stringify(queryKey)
   return useInfiniteQuery({
-    queryKey: [...repoKeys.log(path), scope, order],
+    queryKey,
     initialPageParam: 0,
-    queryFn: ({ pageParam }) =>
-      api.invoke('repo:getLog', path, { skip: pageParam, limit: LOG_PAGE_SIZE, scope, order }),
+    queryFn: async ({ pageParam }) => {
+      const page = await api.invoke('repo:getLog', path, {
+        skip: pageParam,
+        limit: LOG_PAGE_SIZE,
+        scope,
+        order,
+      })
+      if (pageParam === 0) {
+        const loaded = queryClient.getQueryData<{ pages: unknown[] }>(queryKey)?.pages.length ?? 0
+        firstPageFetched(keyText, path, page, loaded, LOG_PAGE_SIZE)
+      }
+      return page
+    },
     getNextPageParam: (lastPage, pages) =>
-      lastPage.hasMore ? pages.length * LOG_PAGE_SIZE : undefined,
+      lastPage.hasMore && !reloadHasEnough(keyText, pages)
+        ? pages.length * LOG_PAGE_SIZE
+        : undefined,
   })
 }
 

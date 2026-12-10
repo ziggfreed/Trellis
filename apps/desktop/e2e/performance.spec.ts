@@ -81,3 +81,50 @@ test(`history of ${COMMITS} commits stays fast`, async () => {
   expect(medianFrameMs).toBeLessThan(50)
   expect(toEndMs).toBeLessThan(60_000)
 })
+
+test('a refresh after scrolling deep only reloads the top, and older commits still load', async () => {
+  test.setTimeout(120_000)
+  const repoPath = join(tempDir(), 'deep')
+  execFileSync(process.execPath, [script, repoPath, '3000'])
+  const { app, window } = await launch()
+  await openRepo(app, window, repoPath)
+  await window.getByTestId('commit-row').first().waitFor()
+
+  const scrollList = (to: 'top' | 'bottom') =>
+    window.evaluate((where) => {
+      const list = document.querySelector('[aria-label="Commits"]')!
+      list.scrollTop = where === 'top' ? 0 : list.scrollHeight
+    }, to)
+  // Load every page (500 commits each) by scrolling to the end, then go back up.
+  const oldest = window.getByText('Commit 1 on main', { exact: true })
+  while (!(await oldest.isVisible())) {
+    await scrollList('bottom')
+    await window.waitForTimeout(50)
+  }
+  await scrollList('top')
+
+  // A commit made elsewhere shows up at the top...
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@example.com',
+      'commit',
+      '--allow-empty',
+      '-m',
+      'Made elsewhere',
+    ],
+    { cwd: repoPath },
+  )
+  await window.getByText('Made elsewhere', { exact: true }).waitFor()
+  // ...and scrolling still reaches the oldest commit, pages loading as needed.
+  const started = Date.now()
+  while (!(await oldest.isVisible())) {
+    await scrollList('bottom')
+    await window.waitForTimeout(50)
+    if (Date.now() - started > 60_000) throw new Error('Never reached the first commit')
+  }
+  await app.close()
+})

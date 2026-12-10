@@ -218,6 +218,9 @@ function FileListPane(props: PaneProps) {
   }
   const scrollRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLUListElement>(null)
+  // This rule warns that the React Compiler can't optimise this hook. We don't
+  // use the React Compiler, so it's safe to ignore.
+  // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: entries.length,
     getScrollElement: () => scrollRef.current,
