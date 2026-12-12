@@ -22,7 +22,7 @@ Every commit records the name and email of whoever made it. If git doesn't know 
 
 ![The home screen asking for your git name and email](images/home-onboarding.png)
 
-Click **Set up** and enter them. They're saved in git's global settings, so the command line and other git tools use them too. To change them later, open the [command palette](Command-Palette) and run **Set your git name and email…**, or go to **Settings → General**.
+Click **Set up** and enter them. They're saved in git's global settings, so the command line and other git tools use them too. To change them later, open the [command palette](Command-Palette) and run **Set your git name and email…**, or go to **Settings → General**. The commit box on the **Changes** tab always shows the name and email your next commit will use.
 
 ## Open a repository
 
