@@ -35,6 +35,14 @@ You don't have to commit a whole file. In the diff on the right:
 
 The rest stays unstaged, ready for another commit. In the Staged list, the same buttons **Unstage** lines instead. This works in both unified and side-by-side layouts.
 
+## Who you're committing as
+
+Above the message box, **Committing as** shows the name and email git will record on the commit. Sites like GitHub show your commits under whichever account owns that email, so check it before you push. If it says **Set for this repository only**, this repository has its own name and email that override your usual ones (easy to forget about).
+
+Click **Change** to correct them, and choose whether the new name and email are for **Every repository** or **Only this repository** (for example, a work email for a work project). Choosing **Every repository** also removes the repository's own setting, so it uses your usual name and email again.
+
+This is the commit author. The account you sign in to the remote with (for example, in a password or sign-in prompt when you push) is a separate thing that git doesn't record on commits.
+
 ## Writing the message
 
 1. **Summary**: one line saying what the commit does, ideally under about 72 characters (the box warns when it's long).

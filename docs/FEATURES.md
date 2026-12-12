@@ -51,6 +51,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done
 | P0  | Commit, amend, commit message editor with subject-length guide                           | ✅                                                                               |
 | P2  | Reuse a recent commit message (summary and/or description)                               | ✅                                                                               |
 | P1  | Commit and push in one go (“Push” option, remembered)                                    | ✅                                                                               |
+| P1  | Show who you're committing as (name/email, where it's set); change globally or per repo  | ✅                                                                               |
 | P1  | Live auto-refresh via file watcher                                                       | ✅                                                                               |
 | P1  | Commit templates, co-author picker, Conventional Commits helper                          | 🟨 Conventional Commits helper (built-in plugin); templates and co-authors to do |
 | P1  | GPG/SSH commit signing, with verified badges in the graph                                | 🟨 signature shown in commit details; signing setting; graph badges to do        |
