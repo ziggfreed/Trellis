@@ -436,10 +436,23 @@ export interface CommitFilter {
   content?: string
 }
 
+/**
+ * Where a git setting comes from: this repository's own config (`local`, or
+ * `worktree` for one worktree), the user's global config, the machine-wide
+ * `system` config, or a `command`-line `-c` override.
+ */
+export type GitConfigScope = 'local' | 'worktree' | 'global' | 'system' | 'command'
+
 /** The author name and email git records on commits (null = not set). */
 export interface GitIdentity {
   name: string | null
   email: string | null
+  /**
+   * Where the name and email are set. When they come from different places,
+   * the most specific one (the repository over global over system), since
+   * that's the one the user would need to change. Null when neither is set.
+   */
+  scope: GitConfigScope | null
 }
 
 /** A commit's signature (see signing.ts). */

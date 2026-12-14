@@ -7,6 +7,8 @@
  * - The clock button next to the summary reuses a recent commit message
  *   (recent-messages.tsx).
  * - Ctrl/Cmd+Enter commits.
+ * - "Committing as …" above it shows the name and email git will record
+ *   (onboarding/git-identity.tsx), so a wrong one is caught before pushing.
  * - With AI turned on (Settings > AI), "Suggest" writes a message from the
  *   staged changes, streaming it into the boxes.
  * The draft is kept per repository while you switch tabs.
@@ -26,7 +28,12 @@ import { pushAfterCommit } from '@/features/repo-actions/actions'
 import { useRepoView } from '@/features/repo-view/repo-view-store'
 import { modKey } from '@/hooks/use-keyboard-shortcuts'
 import { startAiTask, useAiEnabled, type RunningAiTask } from '@/features/ai/ai-client'
-import { isComplete, openIdentityDialog, useGitIdentity } from '@/features/onboarding/git-identity'
+import {
+  CommitIdentity,
+  isComplete,
+  openIdentityDialog,
+  useGitIdentity,
+} from '@/features/onboarding/git-identity'
 import {
   buildCommitMessage,
   splitCommitMessage,
@@ -130,6 +137,7 @@ export function CommitBox({ repoPath }: { repoPath: string }) {
           </button>
         </p>
       )}
+      <CommitIdentity repoPath={repoPath} />
       <div className="flex gap-1">
         <div className="relative flex-1">
           <input

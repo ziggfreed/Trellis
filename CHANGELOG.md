@@ -6,6 +6,10 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **See who you're committing as.** The commit box on the Changes tab now shows the name and email git will record on your commits (and push with them), and says when they're set for that repository only, which is easy to forget. Click **Change** to fix them for every repository or just this one.
+
 ## [0.13.1] - 2026-12-10
 
 ### Fixed

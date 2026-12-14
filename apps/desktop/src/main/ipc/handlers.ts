@@ -159,11 +159,21 @@ export function createHandlers(
       return git.getGitIdentity(repo)
     },
 
-    'git:setIdentity': async (name, email) => {
+    'git:setIdentity': async (name, email, repo) => {
       assertString(name, 'name')
       assertString(email, 'email')
       if (!name.trim() || !email.trim()) throw new Error('Enter both a name and an email.')
-      await git.setGlobalGitIdentity(name.trim(), email.trim())
+      if (repo != null) {
+        assertAbsolutePath(repo, 'repo')
+        await git.setRepoGitIdentity(repo, name.trim(), email.trim())
+      } else {
+        await git.setGlobalGitIdentity(name.trim(), email.trim())
+      }
+    },
+
+    'git:clearRepoIdentity': async (repo) => {
+      assertAbsolutePath(repo, 'repo')
+      await git.clearRepoGitIdentity(repo)
     },
 
     'settings:get': () => settings.get(),

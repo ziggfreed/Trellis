@@ -368,8 +368,13 @@ export interface IpcContract {
    * git config when `repo` is null.
    */
   'git:getIdentity': { args: [repo: string | null]; result: GitIdentity }
-  /** Save the author name/email in the global git config. */
-  'git:setIdentity': { args: [name: string, email: string]; result: void }
+  /**
+   * Save the author name/email: in the global git config, or only in `repo`'s
+   * own config when it's given.
+   */
+  'git:setIdentity': { args: [name: string, email: string, repo?: string | null]; result: void }
+  /** Remove `repo`'s own name/email, so it uses the global ones again. */
+  'git:clearRepoIdentity': { args: [repo: string]; result: void }
   'git:checkInstallation': { args: []; result: GitInstallation }
 
   // --- App updates (see src/main/services/updater.ts) ---------------------------
@@ -848,6 +853,7 @@ const channelMap: Record<IpcChannel, true> = {
   'update:install': true,
   'git:getIdentity': true,
   'git:setIdentity': true,
+  'git:clearRepoIdentity': true,
   'settings:get': true,
   'settings:update': true,
   'dialog:pickFolder': true,
