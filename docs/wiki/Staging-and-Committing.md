@@ -80,4 +80,4 @@ Choose **Edit** above a file's diff to change it right there. What git has is sh
 
 ## Ignoring files
 
-Right-click a file and choose **Ignore** to add the file, every file with its extension, or its folder to `.gitignore`. If matching files are already committed, Trellis offers to stop tracking them (they stay on your computer).
+Right-click a file and choose **Ignore** to add the file, every file with its extension, or one of its folders to `.gitignore`. Every folder level is listed, from the file's own folder up to the top, so for `assets/raw/2024/photo.jpg` you can ignore `assets/raw/2024/`, `assets/raw/` or all of `assets/`. If matching files are already committed, Trellis offers to stop tracking them (they stay on your computer).

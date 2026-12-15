@@ -6,6 +6,10 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Ignore any folder above a file.** A file's **Ignore** menu now lists every folder it's in, from its own folder up to the top, so you can ignore `FolderA/` straight from `FolderA/FolderB/FolderC/file.jpg` instead of only `FolderC/`.
+
 ## [0.13.2] - 2026-12-14
 
 ### Added

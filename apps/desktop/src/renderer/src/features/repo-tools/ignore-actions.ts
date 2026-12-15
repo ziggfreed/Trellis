@@ -1,6 +1,7 @@
 /**
  * "Ignore" in a file's right-click menu: add this file, every file with its
- * extension, or its folder to the repository's .gitignore.
+ * extension, or one of the folders it's in (any level, from its own folder up
+ * to the top) to the repository's .gitignore.
  *
  * Ignoring only affects files git isn't tracking yet. If matching files are
  * already committed, Trellis offers to stop tracking them (they stay on
@@ -13,19 +14,56 @@ import { confirmDialog } from '@/features/dialogs/dialog-store'
 
 export type IgnoreKind = 'file' | 'extension' | 'folder'
 
-/** The menu choices that make sense for `path`, with their labels. */
-export function ignoreChoices(path: string): { kind: IgnoreKind; label: string }[] {
+/** One entry in the Ignore menu. */
+export interface IgnoreChoice {
+  kind: IgnoreKind
+  /**
+   * What to pass to 'repo:ignore': the file itself, or for a folder choice
+   * the folder's path ending in "/" (which git/gitignore.ts reads as "this
+   * folder" rather than "this file's folder").
+   */
+  target: string
+  label: string
+}
+
+/**
+ * The folders `path` is inside, nearest first: "a/b/c/file.jpg" gives
+ * "a/b/c/", "a/b/", "a/". A path ending in "/" (an untracked folder in the
+ * Changes list) is itself the nearest folder.
+ */
+export function enclosingFolders(path: string): string[] {
+  const parts = path.replace(/\\/g, '/').replace(/\/+$/, '').split('/')
+  // Drop the file's own name, unless the path is already a folder.
+  const depth = path.endsWith('/') ? parts.length : parts.length - 1
+  const folders: string[] = []
+  for (let i = depth; i > 0; i--) folders.push(parts.slice(0, i).join('/') + '/')
+  return folders
+}
+
+/**
+ * The menu choices that make sense for `path`, with their labels. Every
+ * folder level is offered (not just the nearest), so a file deep inside
+ * "assets/raw/2024/" can ignore all of "assets/raw/" in one go.
+ */
+export function ignoreChoices(path: string): IgnoreChoice[] {
   const name = path.slice(path.lastIndexOf('/') + 1)
   const dot = name.lastIndexOf('.')
-  const slash = path.lastIndexOf('/')
   return [
-    { kind: 'file' as const, label: 'Ignore this file' },
+    { kind: 'file' as const, target: path, label: 'Ignore this file' },
     ...(dot > 0
-      ? [{ kind: 'extension' as const, label: `Ignore all *${name.slice(dot)} files` }]
+      ? [
+          {
+            kind: 'extension' as const,
+            target: path,
+            label: `Ignore all *${name.slice(dot)} files`,
+          },
+        ]
       : []),
-    ...(slash > 0
-      ? [{ kind: 'folder' as const, label: `Ignore the folder ${path.slice(0, slash)}/` }]
-      : []),
+    ...enclosingFolders(path).map((folder) => ({
+      kind: 'folder' as const,
+      target: folder,
+      label: `Ignore the folder ${folder}`,
+    })),
   ]
 }
 
