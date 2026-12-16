@@ -7,6 +7,7 @@
  * The menu items just call functions in ./actions.ts. Plugins can add
  * items to the commit, branch and file menus (PluginMenuItems).
  */
+import { Fragment } from 'react'
 import type { Commit, Ref, Remote, Stash, Worktree } from '@shared/ipc'
 import { openRepoAtPath } from '@/features/repos/use-repos'
 import {
@@ -407,14 +408,22 @@ export function FileMenu({
           </ContextMenuItem>
           <ContextMenuSub>
             <ContextMenuSubTrigger>Ignore</ContextMenuSubTrigger>
-            <ContextMenuSubContent className="w-64">
-              {ignoreChoices(path).map((choice) => (
-                <ContextMenuItem
-                  key={choice.kind}
-                  onSelect={() => void ignore(repo, path, choice.kind)}
-                >
-                  {choice.label}
-                </ContextMenuItem>
+            {/* One entry per folder level, so it can grow long: wider, capped
+                and scrollable rather than running off the screen. */}
+            <ContextMenuSubContent className="max-h-[70vh] w-80 overflow-y-auto">
+              {ignoreChoices(path).map((choice, index, all) => (
+                <Fragment key={`${choice.kind}:${choice.target}`}>
+                  {/* Separate the folder levels from the file choices above them. */}
+                  {choice.kind === 'folder' && all[index - 1]?.kind !== 'folder' && (
+                    <ContextMenuSeparator />
+                  )}
+                  <ContextMenuItem
+                    title={choice.label}
+                    onSelect={() => void ignore(repo, choice.target, choice.kind)}
+                  >
+                    <span className="truncate">{choice.label}</span>
+                  </ContextMenuItem>
+                </Fragment>
               ))}
             </ContextMenuSubContent>
           </ContextMenuSub>

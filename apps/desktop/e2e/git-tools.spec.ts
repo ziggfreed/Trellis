@@ -108,6 +108,31 @@ test('ignores files by extension, and untracks an ignored committed file', async
   await app.close()
 })
 
+test('ignores any folder level above a file, not just its own folder', async () => {
+  const repo = createRepo()
+  repo.write('FolderA/FolderB/FolderC/file.jpg', 'v1\n')
+  repo.commit('add image')
+  repo.write('FolderA/FolderB/FolderC/file.jpg', 'v2\n')
+  const { app, window } = await launch()
+  await openRepo(app, window, repo.path)
+  await window.getByRole('tab', { name: /Changes/ }).click()
+
+  await window.getByRole('button', { name: /file\.jpg/ }).click({ button: 'right' })
+  await window.getByRole('menuitem', { name: 'Ignore' }).click()
+  // Every level is offered, nearest first.
+  for (const folder of ['FolderA/FolderB/FolderC/', 'FolderA/FolderB/', 'FolderA/']) {
+    await expect(
+      window.getByRole('menuitem', { name: `Ignore the folder ${folder}`, exact: true }),
+    ).toBeVisible()
+  }
+  await window.getByRole('menuitem', { name: 'Ignore the folder FolderA/', exact: true }).click()
+  await expect(window.getByText('Added /FolderA/ to .gitignore')).toBeVisible()
+  expect(readFileSync(join(repo.path, '.gitignore'), 'utf8')).toBe('/FolderA/\n')
+  // The file is committed, so Trellis offers to stop tracking it; keep it here.
+  await window.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await app.close()
+})
+
 test('deletes merged branches in one go, and undo brings them back', async () => {
   const repo = createRepo()
   repo.git('branch', 'done-1')

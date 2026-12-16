@@ -152,6 +152,7 @@ describe('.gitignore', () => {
     expect(ignorePattern('src/debug.log', 'extension')).toBe('*.log')
     expect(ignorePattern('src/debug.log', 'folder')).toBe('/src/')
     expect(ignorePattern('build/', 'folder')).toBe('/build/')
+    expect(ignorePattern('a/b/c/', 'folder')).toBe('/a/b/c/')
     expect(ignorePattern('.env', 'extension')).toBeNull()
     expect(ignorePattern('top.txt', 'folder')).toBeNull()
     expect(ignorePattern('notes/[draft]*.md', 'file')).toBe('/notes/\\[draft\\]\\*.md')

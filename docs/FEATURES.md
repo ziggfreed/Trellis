@@ -57,7 +57,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done
 | P1  | GPG/SSH commit signing, with verified badges in the graph                                | 🟨 signature shown in commit details; signing setting; graph badges to do        |
 | P1  | Respect and display git hooks output (pre-commit failures shown nicely)                  | 🟨 hook failures shown in the error toast                                        |
 | P2  | Partial discard with confirmation and trash/backup                                       | ⬜                                                                               |
-| P2  | `.gitignore` editor ("ignore this file / extension / folder")                            | ✅ from a file’s right-click menu                                                |
+| P2  | `.gitignore` editor ("ignore this file / extension / folder")                            | ✅ from a file’s right-click menu, any folder level                              |
 
 ## 4. Diff viewer
 
