@@ -39,6 +39,13 @@ function DialogOverlay({
   )
 }
 
+/**
+ * The dialog panel. It is a flex column so a `DialogBody` can take the spare
+ * height and scroll on its own, keeping the header, footer and close button
+ * in place. Dialogs without a body still scroll as a whole as a fallback.
+ * Long unbreakable text (file paths, branch names) wraps instead of widening
+ * the panel and adding a horizontal scrollbar.
+ */
 function DialogContent({
   className,
   children,
@@ -53,7 +60,7 @@ function DialogContent({
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
-          'fixed top-[50%] left-[50%] z-50 grid max-h-[calc(100%-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 overflow-y-auto rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
+          'fixed top-[50%] left-[50%] z-50 flex max-h-[calc(100%-2rem)] w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] flex-col gap-4 overflow-x-hidden overflow-y-auto rounded-lg border bg-background p-6 shadow-lg duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
           className,
         )}
         {...props}
@@ -77,7 +84,31 @@ function DialogHeader({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn('flex flex-col gap-2 text-center sm:text-left', className)}
+      className={cn(
+        // shrink-0 + padding keep the title clear of the close button and always visible.
+        'flex shrink-0 flex-col gap-2 pr-6 text-center [overflow-wrap:anywhere] sm:text-left',
+        className,
+      )}
+      {...props}
+    />
+  )
+}
+
+/**
+ * The scrollable middle of a dialog, between `DialogHeader` and `DialogFooter`.
+ * `min-h-0` lets it shrink below its content height so it scrolls instead of
+ * pushing the footer out of view. When a `<form>` wraps the parts, give the
+ * form `flex min-h-0 flex-col gap-4` so the body can still shrink.
+ */
+function DialogBody({ className, ...props }: React.ComponentProps<'div'>) {
+  return (
+    <div
+      data-slot="dialog-body"
+      className={cn(
+        // Negative margin + padding keeps focus rings from being clipped by the scroll box.
+        '-mx-1 min-h-0 flex-1 overflow-y-auto px-1 [overflow-wrap:anywhere]',
+        className,
+      )}
       {...props}
     />
   )
@@ -94,7 +125,7 @@ function DialogFooter({
   return (
     <div
       data-slot="dialog-footer"
-      className={cn('flex flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)}
+      className={cn('flex shrink-0 flex-col-reverse gap-2 sm:flex-row sm:justify-end', className)}
       {...props}
     >
       {children}
@@ -111,7 +142,7 @@ function DialogTitle({ className, ...props }: React.ComponentProps<typeof Dialog
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn('text-lg leading-none font-semibold', className)}
+      className={cn('text-lg leading-snug font-semibold [overflow-wrap:anywhere]', className)}
       {...props}
     />
   )
@@ -124,7 +155,7 @@ function DialogDescription({
   return (
     <DialogPrimitive.Description
       data-slot="dialog-description"
-      className={cn('text-sm text-muted-foreground', className)}
+      className={cn('text-sm [overflow-wrap:anywhere] text-muted-foreground', className)}
       {...props}
     />
   )
@@ -132,6 +163,7 @@ function DialogDescription({
 
 export {
   Dialog,
+  DialogBody,
   DialogClose,
   DialogContent,
   DialogDescription,
