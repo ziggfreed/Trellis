@@ -73,3 +73,44 @@ test('keeps the changes in the stash when reapplying would conflict', async () =
   expect(repo.git('stash', 'list')).toContain('Changes put aside to switch to other')
   await app.close()
 })
+
+test('long file paths and branch names wrap, keeping the buttons and close button in view', async () => {
+  // Unbreakable names much wider than the dialog, like the deep paths in real projects.
+  const branch = 'VeryLongBranchNameWithoutAnySpaces'.repeat(4)
+  const file =
+    'Some.Project.Web2/src/pages/user/orders/' + 'OrderProposalReviewPage'.repeat(4) + '.tsx'
+  const repo = createRepo()
+  repo.write(file, 'one\n')
+  repo.commit('add file')
+  repo.git('switch', '-q', '-c', branch)
+  repo.write(file, 'ONE\n')
+  repo.commit('change on branch')
+  repo.git('switch', '-q', 'main')
+  repo.write(file, 'uno\n') // conflicts with the branch
+
+  const { app, window } = await launch()
+  await openRepo(app, window, repo.path)
+  await window
+    .getByRole('navigation', { name: 'Repository' })
+    .getByRole('button', { name: /^VeryLongBranchName/ })
+    .dblclick()
+  const dialog = window.getByRole('dialog')
+  await expect(dialog).toContainText('OrderProposalReviewPage')
+
+  // No horizontal scrollbar: no element that can scroll is wider inside than out.
+  const overflowing = await dialog.evaluate(
+    (root) =>
+      [root, ...root.querySelectorAll('*')].filter((el) => {
+        const { overflowX } = getComputedStyle(el)
+        const scrolls = overflowX === 'auto' || overflowX === 'scroll'
+        return scrolls && el.scrollWidth > el.clientWidth + 1
+      }).length,
+  )
+  expect(overflowing).toBe(0)
+  await expect(dialog.getByRole('button', { name: 'Stash and switch' })).toBeInViewport({
+    ratio: 1,
+  })
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await app.close()
+})
