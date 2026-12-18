@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -63,57 +64,61 @@ function DialogForm({
 
   return (
     <DialogContent className="sm:max-w-md">
-      <form onSubmit={submit} className="space-y-4">
+      {/* Title and buttons stay put; only the body scrolls when the text is long. */}
+      <form onSubmit={submit} className="flex min-h-0 flex-col gap-4">
         <DialogHeader>
           <DialogTitle>{options.title}</DialogTitle>
+        </DialogHeader>
+
+        <DialogBody className="space-y-4">
           {options.description && (
             <DialogDescription className="whitespace-pre-line">
               {options.description}
             </DialogDescription>
           )}
-        </DialogHeader>
 
-        {textOptions && (
-          <div className="space-y-2">
-            <Label htmlFor="dialog-input">{textOptions.label}</Label>
-            {textOptions.multiline ? (
-              <textarea
-                id="dialog-input"
-                autoFocus
-                rows={4}
-                value={value}
-                placeholder={textOptions.placeholder}
-                onChange={(e) => setValue(e.target.value)}
-                className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-              />
-            ) : (
-              <Input
-                id="dialog-input"
-                autoFocus
-                type={textOptions.secret ? 'password' : 'text'}
-                value={value}
-                placeholder={textOptions.placeholder}
-                aria-invalid={touched && error !== null}
-                onChange={(e) => {
-                  setValue(e.target.value)
-                  setTouched(true)
-                }}
-              />
-            )}
-            {touched && error && <p className="text-xs text-destructive">{error}</p>}
-          </div>
-        )}
+          {textOptions && (
+            <div className="space-y-2">
+              <Label htmlFor="dialog-input">{textOptions.label}</Label>
+              {textOptions.multiline ? (
+                <textarea
+                  id="dialog-input"
+                  autoFocus
+                  rows={4}
+                  value={value}
+                  placeholder={textOptions.placeholder}
+                  onChange={(e) => setValue(e.target.value)}
+                  className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                />
+              ) : (
+                <Input
+                  id="dialog-input"
+                  autoFocus
+                  type={textOptions.secret ? 'password' : 'text'}
+                  value={value}
+                  placeholder={textOptions.placeholder}
+                  aria-invalid={touched && error !== null}
+                  onChange={(e) => {
+                    setValue(e.target.value)
+                    setTouched(true)
+                  }}
+                />
+              )}
+              {touched && error && <p className="text-xs text-destructive">{error}</p>}
+            </div>
+          )}
 
-        {options.checkbox && (
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={checked}
-              onChange={(e) => setChecked(e.target.checked)}
-            />
-            {options.checkbox.label}
-          </label>
-        )}
+          {options.checkbox && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={(e) => setChecked(e.target.checked)}
+              />
+              {options.checkbox.label}
+            </label>
+          )}
+        </DialogBody>
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onCancel}>
