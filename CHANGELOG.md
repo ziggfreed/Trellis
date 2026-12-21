@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-21
+
 ### Added
 
 - **See when a branch tracks a differently named one.** The sidebar marks a branch like `ZFM-1990` that tracks `origin/development` with **→ development**, so you notice before Pull or Push uses it.
