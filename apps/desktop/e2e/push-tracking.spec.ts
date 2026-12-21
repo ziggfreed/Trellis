@@ -2,7 +2,8 @@
  * Where "Push" sends a branch, and changing what a branch tracks:
  * - a branch created from a remote branch (origin/main) doesn't track it,
  *   so its first push makes its own remote branch instead of landing on main;
- * - a branch that tracks a differently named branch asks where to push;
+ * - a branch that tracks a differently named branch is flagged in the
+ *   sidebar ("→ main") and asks where to push;
  * - "Track remote branch" and "Stop tracking" in the branch menu.
  */
 import { execFileSync } from 'node:child_process'
@@ -62,7 +63,11 @@ test('asks where to push when the upstream has a different name', async () => {
 
   const { app, window } = await launch()
   await openRepo(app, window, repo.path)
-  await window.getByRole('button', { name: 'Push', exact: true }).click()
+  // The sidebar flags the mismatch before anyone pushes.
+  const marker = sidebar(window).getByTestId('upstream-other-name')
+  await expect(marker).toHaveText('→ main')
+  // By now the button also shows the commit count to push ("Push 1").
+  await window.getByRole('button', { name: /^Push( \d+)?$/ }).click()
   const dialog = window.getByRole('dialog')
   await expect(dialog.getByText('ZFM-1990 tracks origin/main')).toBeVisible()
   // The safe choice, a branch of its own, is selected to start with.
@@ -71,6 +76,7 @@ test('asks where to push when the upstream has a different name', async () => {
   await expect(window.getByText('Pushed to origin/ZFM-1990')).toBeVisible()
   expect(upstreamOf('ZFM-1990')).toBe('origin/ZFM-1990')
   expect(remoteSha('main')).toBe(mainBefore)
+  await expect(marker).toBeHidden() // now tracks its own branch
   await app.close()
 })
 
@@ -90,7 +96,7 @@ test('changes and clears the branch a local branch tracks', async () => {
   await expect.poll(() => upstreamOf('main')).toBe('origin/other')
 
   await sidebar(window)
-    .getByTitle(/^Tracking origin\/other\./)
+    .getByTitle(/^Tracking origin\/other\b/)
     .click({ button: 'right' })
   await window.getByRole('menuitem', { name: 'Stop tracking origin/other' }).click()
   await expect.poll(() => upstreamOf('main')).toBe('')

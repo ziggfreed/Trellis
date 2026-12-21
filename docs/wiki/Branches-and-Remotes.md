@@ -25,13 +25,14 @@ Branches in folders work exactly like the others: double-click, right-click and 
 
 The sidebar shows how each branch relates to its remote:
 
-| Marker           | Meaning                                                                   |
-| ---------------- | ------------------------------------------------------------------------- |
-| `↑3`             | 3 commits you haven't pushed yet.                                         |
-| `↓2`             | 2 commits on the remote you haven't pulled yet.                           |
-| **local**        | Never pushed: it only exists on this computer.                            |
-| **gone**         | Its remote branch was deleted, often because its pull request was merged. |
-| **not tracking** | A remote has a branch with this name, but yours isn't linked to it.       |
+| Marker           | Meaning                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------ |
+| `↑3`             | 3 commits you haven't pushed yet.                                                    |
+| `↓2`             | 2 commits on the remote you haven't pulled yet.                                      |
+| **local**        | Never pushed: it only exists on this computer.                                       |
+| **gone**         | Its remote branch was deleted, often because its pull request was merged.            |
+| **not tracking** | A remote has a branch with this name, but yours isn't linked to it.                  |
+| `→ development`  | It tracks a remote branch with a different name, so Pull and Push use `development`. |
 
 ## Fetch, pull and push
 

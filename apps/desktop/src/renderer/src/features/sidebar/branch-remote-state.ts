@@ -40,3 +40,25 @@ export const REMOTE_STATE_TEXT: Record<BranchRemoteState, { label: string; title
   },
   'local-only': { label: 'local', title: 'Not on any remote: never pushed' },
 }
+
+/**
+ * The name of the remote branch `branch` tracks, when it differs from the
+ * branch's own name: "development" for a local "ZFM-1990" that tracks
+ * origin/development. Null when the names match or there's no upstream.
+ *
+ * The sidebar shows it ("→ development") because Pull and Push follow the
+ * upstream, so a mismatch means they work on a different branch than the
+ * name suggests, which is easy to miss and easy to push to by accident.
+ */
+export function differentUpstreamName(
+  branch: Pick<Ref, 'name' | 'upstream'>,
+  refs: Ref[],
+): string | null {
+  if (!branch.upstream) return null
+  // Look the upstream up rather than splitting "origin/feature/x" at the
+  // first slash, since remote names and branch names can both contain slashes.
+  const upstream = refs.find((r) => r.type === 'remote-branch' && r.name === branch.upstream)
+  if (!upstream) return null
+  const name = remoteBranchShortName(upstream)
+  return name === branch.name ? null : name
+}
