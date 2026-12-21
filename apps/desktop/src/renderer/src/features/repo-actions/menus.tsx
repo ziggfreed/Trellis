@@ -23,6 +23,7 @@ import {
 import { shortSha } from '@/lib/format'
 import { remoteBranchShortName } from '@/features/sidebar/group-refs'
 import * as actions from './actions'
+import { upstreamChoices } from './upstream-choices'
 import { api } from '@/lib/api'
 import { runAction } from '@/lib/run-action'
 import { openInteractiveRebase } from '@/features/rebase/rebase-store'
@@ -56,6 +57,7 @@ function Menu({ children, items }: { children: React.ReactNode; items: React.Rea
 }
 
 export function BranchMenu({ repo, branch, children }: MenuProps & { branch: Ref }) {
+  const trackable = upstreamChoices(branch, useRefs(repo).data ?? [])
   return (
     <Menu
       items={
@@ -111,6 +113,28 @@ export function BranchMenu({ repo, branch, children }: MenuProps & { branch: Ref
           <ContextMenuItem onSelect={() => void actions.renameBranch(repo, branch.name)}>
             Rename…
           </ContextMenuItem>
+          {/* The upstream is what Pull pulls from and Push pushes to. */}
+          <ContextMenuSub>
+            <ContextMenuSubTrigger disabled={trackable.length === 0}>
+              Track remote branch
+            </ContextMenuSubTrigger>
+            {/* One entry per remote branch, so it can grow long: capped and scrollable. */}
+            <ContextMenuSubContent className="max-h-[70vh] w-72 overflow-y-auto">
+              {trackable.map((upstream) => (
+                <ContextMenuItem
+                  key={upstream}
+                  onSelect={() => void actions.setUpstream(repo, branch.name, upstream)}
+                >
+                  <span className="truncate">{upstream}</span>
+                </ContextMenuItem>
+              ))}
+            </ContextMenuSubContent>
+          </ContextMenuSub>
+          {branch.upstream && (
+            <ContextMenuItem onSelect={() => void actions.setUpstream(repo, branch.name, null)}>
+              Stop tracking {branch.upstream}
+            </ContextMenuItem>
+          )}
           <ContextMenuItem
             variant="destructive"
             onSelect={() => void actions.deleteBranch(repo, branch)}

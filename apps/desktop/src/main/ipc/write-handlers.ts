@@ -270,6 +270,15 @@ export function createWriteHandlers(commandLog: CommandLog, sendProgress: Progre
       )
     },
 
+    'repo:setUpstream': (path, branch, upstream) => {
+      assertString(path, 'path')
+      assertRefArg(branch, 'branch')
+      if (upstream !== null) assertRefArg(upstream, 'upstream')
+      // Only branch config changes (no commits or refs), so there's nothing
+      // for undo to restore: run it without recording an operation.
+      return runExclusive(path, () => git.setUpstream(path, branch, upstream))
+    },
+
     'repo:deleteBranch': (path, name, force) => {
       assertString(path, 'path')
       assertRefArg(name, 'name')

@@ -23,6 +23,17 @@ describe('planPush', () => {
     })
   })
 
+  it('asks before pushing to an upstream with a different name', () => {
+    // A branch made from origin/development by `git switch -c ZFM-1990 origin/development`.
+    expect(
+      planPush(branch({ head: 'ZFM-1990', upstream: 'origin/development' }), remotes('origin')),
+    ).toEqual({
+      ok: 'choose',
+      upstream: { remote: 'origin', branch: 'ZFM-1990', remoteBranch: 'development' },
+      sameName: { remote: 'origin', branch: 'ZFM-1990', setUpstream: true },
+    })
+  })
+
   it('matches remotes whose names contain a slash', () => {
     const plan = planPush(branch({ upstream: 'my/fork/main' }), remotes('my', 'my/fork'))
     expect(plan).toMatchObject({ request: { remote: 'my/fork', remoteBranch: 'main' } })

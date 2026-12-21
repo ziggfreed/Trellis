@@ -28,6 +28,7 @@ import {
   pushTag,
   rebase,
   renameBranch,
+  setUpstream,
   reset,
   revert,
   stageFiles,
@@ -328,6 +329,26 @@ describe('fetch, pull and push', () => {
     await push(repo.path, { remote: 'origin', branch: 'main', force: true })
     // The teammate can still update from the rewritten history.
     await tg('pull', '-q', '--rebase')
+  })
+
+  it('does not track the remote branch a new branch starts from', async () => {
+    const { repo } = await team()
+    // As if the user picked "origin/main" and chose "Create branch from here".
+    await createBranch(repo.path, 'ticket-1', { startPoint: 'origin/main', checkout: true })
+    expect((await getStatus(repo.path)).branch).toMatchObject({ head: 'ticket-1', upstream: null })
+    await createBranch(repo.path, 'ticket-2', { startPoint: 'origin/main' })
+    expect((await getRefs(repo.path)).find((r) => r.name === 'ticket-2')?.upstream).toBeNull()
+  })
+
+  it('sets and clears a branch’s upstream', async () => {
+    const { repo } = await team()
+    await createBranch(repo.path, 'feature')
+    await setUpstream(repo.path, 'feature', 'origin/main')
+    expect((await getRefs(repo.path)).find((r) => r.name === 'feature')?.upstream).toBe(
+      'origin/main',
+    )
+    await setUpstream(repo.path, 'feature', null)
+    expect((await getRefs(repo.path)).find((r) => r.name === 'feature')?.upstream).toBeNull()
   })
 
   it('pushes a tag and checks out a remote branch', async () => {

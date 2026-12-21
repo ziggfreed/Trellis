@@ -8,6 +8,7 @@ A **branch** is a line of work. You usually keep `main` working and do each chan
 - **Switch**: **double-click** the branch in the sidebar, or right-click it and choose **Check out**. Trellis shows "Switching to…" while it works.
 - **Uncommitted changes in the way**: if git won't switch because your changes would be overwritten, Trellis offers to stash them, switch, and bring them back. Before offering to bring them back it checks (without touching anything) that reapplying won't conflict on the other branch. If it would, it offers **Stash and switch** instead and leaves the changes in the stash, listing the files that would clash. One undo puts you back on the old branch with your changes. (The check needs git 2.40 or newer; with older git the changes are always kept in the stash.)
 - **Remote branches** (under **Remotes** in the sidebar, like `origin/feature`): double-click one to get a local `feature` branch that tracks it, created if needed.
+- **A new branch from a remote branch**: right-click a remote branch such as `origin/development` and choose **Create branch from here…**. The new branch starts at that commit but doesn't track `origin/development`: it's new work, so its first push creates its own remote branch (`origin/your-branch`) instead of adding your commits to `development`.
 - Double-clicking a commit in the history also checks out its branch. A commit with no branch asks first, because you'd be on no branch ("detached HEAD").
 
 Right-click a branch for everything else: rename, delete, merge, rebase, push, compare, and more.
@@ -36,7 +37,8 @@ The sidebar shows how each branch relates to its remote:
 
 - **Fetch** downloads new commits from the remote without changing your work. You can then see what others did before deciding what to do. Trellis also fetches the repository you're looking at in the background every 10 minutes. It doesn't fetch while its window is minimised, and it catches up when you come back. Other open tabs are fetched when you switch to them, if their last fetch was more than 10 minutes ago.
 - **Pull** brings your branch up to date with its remote branch. The arrow next to it offers **Pull with rebase**, which puts your commits on top instead of making a merge commit.
-- **Push** uploads your commits. A new branch is pushed and linked to the remote automatically.
+- **Push** uploads your commits to the branch's remote branch (its **upstream**). A new branch is pushed to a remote branch of the same name and linked to it automatically. If a branch tracks a remote branch with a _different_ name (say `ZFM-1990` tracks `origin/development`), Trellis asks where to push rather than guessing: to a new `origin/ZFM-1990`, which it then tracks (the default), or to `origin/development` itself.
+- **Change what a branch tracks**: right-click a local branch and choose **Track remote branch** to link it to another remote branch, or **Stop tracking …** to unlink it. Hover over a branch in the sidebar to see what it tracks.
 
 If the remote has commits you don't, a push is rejected and Trellis explains your options. **Force push** (in the arrow next to Push) is always "with lease": it only goes ahead if nobody else has pushed since your last fetch, so it can't silently throw away someone's work.
 
