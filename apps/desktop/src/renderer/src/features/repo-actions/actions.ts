@@ -10,13 +10,14 @@
  * results appear in the UI as the repository's data refreshes.
  */
 import { toast } from 'sonner'
-import type { CheckoutTarget, Ref, Stash, Worktree } from '@shared/ipc'
+import type { CheckoutTarget, PushRequest, Ref, Stash, Worktree } from '@shared/ipc'
 import { api } from '@/lib/api'
 import { queryClient, repoKeys } from '@/lib/query-client'
 import { runAction } from '@/lib/run-action'
 import { errorMessage } from '@/lib/errors'
 import { shortSha } from '@/lib/format'
 import {
+  choiceDialog,
   confirmDialog,
   confirmWithOptions,
   textDialog,
@@ -25,7 +26,7 @@ import {
 import { useRepoViewStore } from '@/features/repo-view/repo-view-store'
 import { remoteBranchShortName } from '@/features/sidebar/group-refs'
 import type { CheckoutChoice } from '@/features/history/checkout-target'
-import { planPush } from './push-plan'
+import { planPush, type PushPlan } from './push-plan'
 import { trackOperation } from './operations-store'
 import { validateRefName } from './ref-names'
 import { isBlockedByLocalChanges, offerStashSwitch } from './stash-switch'
@@ -83,11 +84,12 @@ export async function push(repo: string, options: { force?: boolean } = {}) {
     trackOperation(repo, 'Preparing to push', async (id, setLabel) => {
       const [status, remotes] = await Promise.all([getStatus(repo), getRemotes(repo)])
       const plan = planPush(status.branch, remotes)
-      if (!plan.ok) {
+      if (plan.ok === false) {
         toast.error(plan.reason)
         return false
       }
-      const { request } = plan
+      const request = plan.ok === true ? plan.request : await choosePushTarget(plan)
+      if (!request) return false
       target = `${request.remote}/${request.remoteBranch ?? request.branch}`
       if (options.force) {
         const ok = await confirmDialog({
@@ -105,6 +107,51 @@ export async function push(repo: string, options: { force?: boolean } = {}) {
     }),
   )
   if (pushed) toast.success(`Pushed to ${target}`)
+}
+
+/**
+ * The branch tracks a remote branch with a different name (e.g. "ZFM-1990"
+ * tracks origin/development): ask where to push rather than guess, with the
+ * new same-named branch first because pushing to the tracked one changes a
+ * branch other people use. Resolves to null if cancelled.
+ */
+async function choosePushTarget(
+  plan: Extract<PushPlan, { ok: 'choose' }>,
+): Promise<PushRequest | null> {
+  const { upstream, sameName } = plan
+  const tracked = `${upstream.remote}/${upstream.remoteBranch}`
+  const own = `${sameName.remote}/${sameName.branch}`
+  const choice = await choiceDialog({
+    title: `Push ${upstream.branch} where?`,
+    description: `${upstream.branch} tracks ${tracked}, a branch with a different name.`,
+    choices: [
+      {
+        value: 'same-name',
+        label: `To ${own}`,
+        description: `Creates it if needed and tracks it from now on, so later pushes and pulls use it.`,
+      },
+      {
+        value: 'upstream',
+        label: `To ${tracked}`,
+        description: `Adds your commits to ${upstream.remoteBranch} itself.`,
+      },
+    ],
+    confirmLabel: 'Push',
+  })
+  if (choice === null) return null
+  return choice === 'same-name' ? sameName : upstream
+}
+
+/**
+ * Make `upstream` (e.g. "origin/main") the branch that `branch` pulls from
+ * and pushes to, or stop tracking with null.
+ */
+export async function setUpstream(repo: string, branch: string, upstream: string | null) {
+  await runAction(repo, () => api.invoke('repo:setUpstream', repo, branch, upstream), {
+    success: upstream
+      ? `${branch} now tracks ${upstream}`
+      : `${branch} no longer tracks a remote branch`,
+  })
 }
 
 /**

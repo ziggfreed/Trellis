@@ -38,7 +38,7 @@ import { addRemote } from '@/features/repo-tools/remote-actions'
 import { Item, Section } from './sidebar-parts'
 import { buildBranchTree } from './branch-tree'
 import { BranchTree } from './branch-tree-view'
-import { REMOTE_STATE_TEXT, branchRemoteState } from './branch-remote-state'
+import { REMOTE_STATE_TEXT, branchRemoteState, differentUpstreamName } from './branch-remote-state'
 import { groupRemoteBranches, localBranches, remoteBranchShortName, sortedTags } from './group-refs'
 import { filterByWords, searchWords } from './sidebar-search'
 import { shortcutLabel } from '@/features/shortcuts/shortcut-label'
@@ -295,6 +295,8 @@ export function RepoSidebar({ repoPath }: { repoPath: string }) {
 /** First sentence of a local branch's hover text: where it is on the remote. */
 function branchTooltip(branch: Ref, refs: Ref[]): string {
   const state = branchRemoteState(branch, refs)
+  if (state === 'tracking' && differentUpstreamName(branch, refs))
+    return `Tracking ${branch.upstream}, a branch with a different name: Pull and Push use it.`
   if (state === 'tracking') return `Tracking ${branch.upstream}.`
   return `${REMOTE_STATE_TEXT[state].title}.`
 }
@@ -320,14 +322,25 @@ function AheadBehind(props: { branch: Ref; refs: Ref[]; hasRemotes: boolean }) {
       </span>
     )
   }
-  if (!branch.ahead && !branch.behind) return null
+  const otherName = differentUpstreamName(branch, props.refs)
+  if (!branch.ahead && !branch.behind && !otherName) return null
   return (
-    <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+    <span className="ml-auto flex min-w-0 shrink items-center gap-1 font-mono text-xs text-muted-foreground">
+      {/* Tracks a branch with another name (e.g. ZFM-1990 → development):
+          flagged so nobody pushes onto it by accident. Truncates before the
+          counts do, so long names don't push them out of the row. */}
+      {otherName && (
+        <span
+          className="truncate font-sans text-change-modified"
+          title={`Tracks ${branch.upstream}: Pull and Push use it`}
+          data-testid="upstream-other-name"
+        >
+          → {otherName}
+        </span>
+      )}
       {branch.ahead > 0 && <span title={`${branch.ahead} commits to push`}>↑{branch.ahead}</span>}
       {branch.behind > 0 && (
-        <span className="ml-1" title={`${branch.behind} commits to pull`}>
-          ↓{branch.behind}
-        </span>
+        <span title={`${branch.behind} commits to pull`}>↓{branch.behind}</span>
       )}
     </span>
   )

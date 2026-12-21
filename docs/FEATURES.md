@@ -78,6 +78,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done
 | P1  | Files view: folder tree (working tree or any commit), Go to file (Ctrl+P), quick edit with drafts, blame/history from any file                       | ✅                                        |
 | P0  | Create / checkout / rename / delete branch (double-click to check out, incl. remote branches; stash, switch and reapply when changes are in the way) | ✅                                        |
 | P0  | Fetch / pull (merge or rebase) / push, with progress and ahead/behind counts                                                                         | ✅                                        |
+| P0  | Set or stop tracking a remote branch (upstream); ask before pushing to an upstream with another name                                                 | ✅                                        |
 | P0  | Merge branch (with conflict detection)                                                                                                               | ✅                                        |
 | P0  | Auth: use system git credential helpers + SSH agent; prompt for credentials when needed                                                              | ✅ helpers + askpass prompts (HTTPS, SSH) |
 | P1  | **Drag and drop** in the graph: drag branch onto branch to merge/rebase, drag to remote to push                                                      | ✅                                        |

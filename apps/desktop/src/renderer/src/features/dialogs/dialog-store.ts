@@ -4,6 +4,7 @@
  *
  *   if (await confirmDialog({ title: 'Delete branch?', destructive: true })) ...
  *   const name = await textDialog({ title: 'New branch', label: 'Name' })
+ *   const where = await choiceDialog({ title: 'Push where?', choices: [...] })
  *
  * One dialog is shown at a time. <Dialogs /> (mounted once in app.tsx)
  * renders whatever is in this store.
@@ -38,6 +39,24 @@ export interface TextOptions {
   checkbox?: { label: string; defaultChecked?: boolean }
 }
 
+/** One option of a choice dialog, shown as a radio button. */
+export interface Choice<T extends string = string> {
+  value: T
+  label: string
+  /** A line of detail under the label. */
+  description?: string
+}
+
+export interface ChoiceOptions<T extends string = string> {
+  title: string
+  description?: string
+  /** The first one is selected to start with, so put the safest first. */
+  choices: Choice<T>[]
+  confirmLabel?: string
+  /** No checkbox: a choice dialog's options are the radio buttons. */
+  checkbox?: undefined
+}
+
 type DialogKind =
   | {
       kind: 'confirm'
@@ -48,6 +67,11 @@ type DialogKind =
       kind: 'text'
       options: TextOptions
       resolve: (result: { value: string; checked: boolean } | null) => void
+    }
+  | {
+      kind: 'choice'
+      options: ChoiceOptions
+      resolve: (value: string | null) => void
     }
 
 /** A dialog waiting to be shown; `id` is unique, so React can reset the form for each one. */
@@ -100,4 +124,15 @@ export function textDialogWithOptions(
 /** Ask for text. Resolves to null if cancelled. */
 export async function textDialog(options: TextOptions): Promise<string | null> {
   return (await textDialogWithOptions(options))?.value ?? null
+}
+
+/** Ask the user to pick one of `choices`. Resolves to its value, or null if cancelled. */
+export function choiceDialog<T extends string>(options: ChoiceOptions<T>): Promise<T | null> {
+  return new Promise((resolve) =>
+    useDialogStore.getState().open({
+      kind: 'choice',
+      options: options as ChoiceOptions,
+      resolve: resolve as (value: string | null) => void,
+    }),
+  )
 }

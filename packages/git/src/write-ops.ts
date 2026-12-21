@@ -63,7 +63,32 @@ export async function createBranch(
   options: { startPoint?: string; checkout?: boolean } = {},
 ): Promise<void> {
   const start = options.startPoint ? [options.startPoint] : []
-  const args = options.checkout ? ['switch', '-c', name, ...start] : ['branch', name, ...start]
+  // --no-track: by default git makes a remote-tracking start point (such as
+  // "origin/development") the new branch's upstream. A new branch is new
+  // work, so its upstream should be its own remote branch, created on first
+  // push; otherwise "Push" would send the new branch's commits straight to
+  // development. (Checking out a remote branch does track it: see
+  // checkoutRemoteBranch.)
+  const args = options.checkout
+    ? ['switch', '--no-track', '-c', name, ...start]
+    : ['branch', '--no-track', name, ...start]
+  await runGit(args, { cwd: repoPath })
+}
+
+/**
+ * Set or clear a local branch's upstream (the remote branch that pull and
+ * push use). `upstream` is a remote-tracking branch such as "origin/main";
+ * null stops tracking. Only the branch's config changes, no commits.
+ */
+export async function setUpstream(
+  repoPath: string,
+  branch: string,
+  upstream: string | null,
+): Promise<void> {
+  const args =
+    upstream === null
+      ? ['branch', '--unset-upstream', branch]
+      : ['branch', `--set-upstream-to=${upstream}`, branch]
   await runGit(args, { cwd: repoPath })
 }
 

@@ -1,4 +1,4 @@
-/** Renders the current confirm or text dialog from the dialog store. Mount once. */
+/** Renders the current confirm, text or choice dialog from the dialog store. Mount once. */
 import { useState } from 'react'
 import {
   Dialog,
@@ -45,7 +45,10 @@ function DialogForm({
   const { options } = request
   const isText = request.kind === 'text'
   const textOptions = isText ? request.options : null
-  const [value, setValue] = useState(textOptions?.initialValue ?? '')
+  const choiceOptions = request.kind === 'choice' ? request.options : null
+  const [value, setValue] = useState(
+    textOptions?.initialValue ?? choiceOptions?.choices[0]?.value ?? '',
+  )
   const [checked, setChecked] = useState(options.checkbox?.defaultChecked ?? false)
   const [touched, setTouched] = useState(false)
 
@@ -58,6 +61,7 @@ function DialogForm({
     setTouched(true)
     if (!canSubmit) return
     if (request.kind === 'text') request.resolve({ value, checked })
+    else if (request.kind === 'choice') request.resolve(value)
     else request.resolve({ checked })
     onDone()
   }
@@ -105,6 +109,34 @@ function DialogForm({
                 />
               )}
               {touched && error && <p className="text-xs text-destructive">{error}</p>}
+            </div>
+          )}
+
+          {choiceOptions && (
+            <div role="radiogroup" aria-label={options.title} className="space-y-2">
+              {choiceOptions.choices.map((choice) => (
+                <label
+                  key={choice.value}
+                  className="flex cursor-pointer items-start gap-2 rounded-md border border-border p-2 text-sm has-[:checked]:border-brand"
+                >
+                  <input
+                    type="radio"
+                    name="dialog-choice"
+                    className="mt-0.5"
+                    value={choice.value}
+                    checked={value === choice.value}
+                    onChange={() => setValue(choice.value)}
+                  />
+                  <span className="min-w-0">
+                    <span className="block break-words">{choice.label}</span>
+                    {choice.description && (
+                      <span className="block text-xs text-muted-foreground">
+                        {choice.description}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              ))}
             </div>
           )}
 

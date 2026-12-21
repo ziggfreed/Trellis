@@ -516,6 +516,11 @@ export interface IpcContract {
   /** Point a (not checked out) branch at another commit. */
   'repo:moveBranch': { args: [path: string, name: string, target: string]; result: void }
   'repo:renameBranch': { args: [path: string, from: string, to: string]; result: void }
+  /** Set a branch's upstream ("origin/main"), or stop tracking with null. */
+  'repo:setUpstream': {
+    args: [path: string, branch: string, upstream: string | null]
+    result: void
+  }
   'repo:deleteBranch': { args: [path: string, name: string, force: boolean]; result: void }
   'repo:merge': {
     args: [path: string, ref: string, options: { noFastForward: boolean }]
@@ -897,6 +902,7 @@ const channelMap: Record<IpcChannel, true> = {
   'repo:stashSwitch': true,
   'repo:moveBranch': true,
   'repo:renameBranch': true,
+  'repo:setUpstream': true,
   'repo:deleteBranch': true,
   'repo:merge': true,
   'repo:rebase': true,
