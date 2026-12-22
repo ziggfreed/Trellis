@@ -4,6 +4,7 @@
  * scrollbars, and deleting merged remote branches from the clean-up dialog.
  */
 import { execFileSync } from 'node:child_process'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { cleanupTempDirs, createRepo, launch, openRepo, tempDir } from './helpers'
@@ -78,6 +79,40 @@ test('commits and pushes in one go when "Push" is ticked', async () => {
   expect(execFileSync('git', ['-C', remote, 'log', '-1', '--format=%s']).toString().trim()).toBe(
     'add new file',
   )
+  await app.close()
+})
+
+test('locks the toolbar from the commit until the push ends', async () => {
+  const { repo } = repoWithRemote()
+  // A slow commit, as with a linter hook or a big repository.
+  const hook = join(repo.path, '.git', 'hooks', 'pre-commit')
+  writeFileSync(hook, '#!/bin/sh\nsleep 2\n')
+  chmodSync(hook, 0o755)
+  repo.write('new.txt', 'new\n')
+  repo.git('add', 'new.txt')
+  const { app, window } = await launch()
+  await openRepo(app, window, repo.path)
+  await window.getByRole('tab', { name: /Changes/ }).click()
+  await window.getByRole('checkbox', { name: 'Push' }).check()
+  await window.getByLabel('Commit summary').fill('add new file')
+
+  // Record every time the button locks or unlocks, to catch a brief unlock
+  // between the commit and the push that polling could miss.
+  const fetchButton = window.getByRole('toolbar').getByRole('button', { name: 'Fetch' })
+  const changes = await fetchButton.evaluateHandle((button) => {
+    const seen: boolean[] = []
+    new MutationObserver(() => {
+      const locked = (button as HTMLButtonElement).disabled
+      if (seen.at(-1) !== locked) seen.push(locked)
+    }).observe(button, { attributes: true, attributeFilter: ['disabled'] })
+    return seen
+  })
+  await window.getByRole('button', { name: /and push/ }).click()
+  await expect(window.getByTestId('running-operation')).toContainText('Committing')
+  await expect(fetchButton).toBeDisabled()
+  await expect(window.getByText('Pushed to origin/main')).toBeVisible({ timeout: 10_000 })
+  await expect(fetchButton).toBeEnabled()
+  expect(await changes.jsonValue()).toEqual([true, false])
   await app.close()
 })
 

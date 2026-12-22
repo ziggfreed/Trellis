@@ -6,6 +6,10 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Committing with Push ticked locks the toolbar straight away.** The buttons used to stay enabled until the push itself started, which looked as if nothing was being pushed. They're now locked from the moment you commit until the push ends, and the push starts sooner after the commit.
+
 ## [0.14.1] - 2026-12-21
 
 ### Added

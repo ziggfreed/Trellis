@@ -24,7 +24,7 @@ import { errorMessage } from '@/lib/errors'
 import { Button } from '@/components/ui/button'
 import { useStatus } from '@/features/repos/use-repo-data'
 import { useSettingsStore } from '@/features/settings/settings-store'
-import { pushAfterCommit } from '@/features/repo-actions/actions'
+import { commitAndPush } from '@/features/repo-actions/actions'
 import { useRepoView } from '@/features/repo-view/repo-view-store'
 import { modKey } from '@/hooks/use-keyboard-shortcuts'
 import { startAiTask, useAiEnabled, type RunningAiTask } from '@/features/ai/ai-client'
@@ -98,18 +98,22 @@ export function CommitBox({ repoPath }: { repoPath: string }) {
     }
   }
 
-  const commit = async () => {
-    if (!canCommit) return
+  /** Make the commit and clear the boxes. Resolves to whether it worked. */
+  const makeCommit = async (): Promise<boolean> => {
     const message = buildCommitMessage(view.commitSummary, view.commitDescription)
     const sha = await runAction(repoPath, () =>
       api.invoke('repo:commit', repoPath, message, { amend: view.amend }),
     )
-    if (sha) {
-      const amended = view.amend
-      toast.success(`${amended ? 'Amended' : 'Committed'} ${shortSha(sha)}`)
-      setView({ commitSummary: '', commitDescription: '', amend: false })
-      if (pushToo) await pushAfterCommit(repoPath, amended)
-    }
+    if (!sha) return false
+    toast.success(`${view.amend ? 'Amended' : 'Committed'} ${shortSha(sha)}`)
+    setView({ commitSummary: '', commitDescription: '', amend: false })
+    return true
+  }
+
+  const commit = async () => {
+    if (!canCommit) return
+    if (pushToo) await commitAndPush(repoPath, view.amend, makeCommit)
+    else await makeCommit()
   }
 
   const onKeyDown = (event: React.KeyboardEvent) => {
