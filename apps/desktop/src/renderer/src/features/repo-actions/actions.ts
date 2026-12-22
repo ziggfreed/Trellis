@@ -78,35 +78,48 @@ export async function pull(repo: string, rebase = false) {
 }
 
 export async function push(repo: string, options: { force?: boolean } = {}) {
-  let target = ''
   // Tracked from the start for the same reason as pull.
-  const pushed = await runAction(repo, () =>
-    trackOperation(repo, 'Preparing to push', async (id, setLabel) => {
-      const [status, remotes] = await Promise.all([getStatus(repo), getRemotes(repo)])
-      const plan = planPush(status.branch, remotes)
-      if (plan.ok === false) {
-        toast.error(plan.reason)
-        return false
-      }
-      const request = plan.ok === true ? plan.request : await choosePushTarget(plan)
-      if (!request) return false
-      target = `${request.remote}/${request.remoteBranch ?? request.branch}`
-      if (options.force) {
-        const ok = await confirmDialog({
-          title: `Force push ${request.branch} to ${target}?`,
-          description:
-            'This replaces the remote branch with yours. It only goes ahead if nobody else has pushed since your last fetch (“force with lease”), but commits you don’t have locally may still be lost.',
-          confirmLabel: 'Force push',
-          destructive: true,
-        })
-        if (!ok) return false
-      }
-      setLabel(`Pushing ${request.branch} to ${target}`)
-      await api.invoke('repo:push', id, repo, { ...request, force: options.force === true })
-      return true
-    }),
+  const target = await runAction(repo, () =>
+    trackOperation(repo, 'Preparing to push', (id, setLabel) =>
+      runPush(repo, options.force === true, id, setLabel),
+    ),
   )
-  if (pushed) toast.success(`Pushed to ${target}`)
+  if (target) toast.success(`Pushed to ${target}`)
+}
+
+/**
+ * The push itself, as part of an operation that's already being tracked
+ * (`id`, `setLabel`). Resolves to where it pushed, e.g. "origin/main", or
+ * null if it couldn't or the user cancelled.
+ */
+async function runPush(
+  repo: string,
+  force: boolean,
+  id: string,
+  setLabel: (label: string) => void,
+): Promise<string | null> {
+  const [status, remotes] = await Promise.all([getStatus(repo), getRemotes(repo)])
+  const plan = planPush(status.branch, remotes)
+  if (plan.ok === false) {
+    toast.error(plan.reason)
+    return null
+  }
+  const request = plan.ok === true ? plan.request : await choosePushTarget(plan)
+  if (!request) return null
+  const target = `${request.remote}/${request.remoteBranch ?? request.branch}`
+  if (force) {
+    const ok = await confirmDialog({
+      title: `Force push ${request.branch} to ${target}?`,
+      description:
+        'This replaces the remote branch with yours. It only goes ahead if nobody else has pushed since your last fetch (“force with lease”), but commits you don’t have locally may still be lost.',
+      confirmLabel: 'Force push',
+      destructive: true,
+    })
+    if (!ok) return null
+  }
+  setLabel(`Pushing ${request.branch} to ${target}`)
+  await api.invoke('repo:push', id, repo, { ...request, force })
+  return target
 }
 
 /**
@@ -155,14 +168,34 @@ export async function setUpstream(repo: string, branch: string, upstream: string
 }
 
 /**
- * Push right after a commit (the commit box's "Push" option). After amending
- * a commit that was already pushed, the branch and its upstream have split,
- * so a plain push would be rejected: offer a force push (with lease) instead.
+ * Commit, then push (the commit box's "Push" option). `commit` makes the
+ * commit and resolves to whether it worked; if not, nothing is pushed.
+ *
+ * Both steps are one tracked operation, so the toolbar is locked from the
+ * click until the push ends. Tracking only the push left the buttons enabled
+ * during the commit and the refresh after it, as if nothing would be pushed.
+ *
+ * After amending a commit that was already pushed, the branch and its
+ * upstream have split, so a plain push would be rejected: offer a force push
+ * (with lease) instead.
  */
-export async function pushAfterCommit(repo: string, amended: boolean) {
-  await queryClient.invalidateQueries({ queryKey: repoKeys.all(repo) })
-  const status = await getStatus(repo)
-  await push(repo, { force: amended && status.branch.behind > 0 })
+export async function commitAndPush(
+  repo: string,
+  amend: boolean,
+  commit: () => Promise<boolean>,
+): Promise<void> {
+  const target = await runAction(repo, () =>
+    trackOperation(repo, 'Committing', async (id, setLabel) => {
+      if (!(await commit())) return null
+      setLabel('Preparing to push')
+      // The cached status predates the commit. Wait for that alone, not for
+      // the history and the rest, which can take seconds to reload.
+      await queryClient.invalidateQueries({ queryKey: repoKeys.status(repo), exact: true })
+      const status = await getStatus(repo)
+      return runPush(repo, amend && status.branch.behind > 0, id, setLabel)
+    }),
+  )
+  if (target) toast.success(`Pushed to ${target}`)
 }
 
 // ---------------------------------------------------------------------------
