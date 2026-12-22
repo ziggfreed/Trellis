@@ -4,8 +4,11 @@
  * Hovering a branch label highlights that branch's line of commits (see
  * branch-highlight.ts), but only while the pointer stays on the label, so
  * you can't scroll along the line. Pinning keeps it highlighted until it's
- * cleared: click a label, or choose "Highlight in history" from a branch's
- * right-click menu. A bar above the commit list shows what's pinned.
+ * cleared: choose "Highlight" from the right-click menu of a commit or of a
+ * branch in the sidebar. A bar above the commit list shows what's pinned.
+ *
+ * Clicking a label deliberately doesn't pin: the bar moves the list down, so
+ * the second click of a double-click (check out) would miss the label.
  */
 import type { Ref } from '@shared/ipc'
 import { useRepoViewStore } from '@/features/repo-view/repo-view-store'

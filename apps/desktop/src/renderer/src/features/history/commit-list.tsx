@@ -37,7 +37,7 @@ import { CommitMenu } from '@/features/repo-actions/menus'
 import { checkoutChoice, openCompare } from '@/features/repo-actions/actions'
 import { checkoutChoiceForCommit, checkoutChoiceForRef } from './checkout-target'
 import { firstParentLine, firstParentMap } from './branch-highlight'
-import { clearPinnedHighlight, togglePinnedHighlight } from './pinned-highlight'
+import { clearPinnedHighlight } from './pinned-highlight'
 import { handleRefDrop, isRefDrag } from '@/features/drag-drop/drop-menu'
 import { GraphCell, LANE_WIDTH } from './graph-cell'
 import { visibleColumns, type ColumnDef } from './columns'
@@ -331,11 +331,6 @@ export function CommitList({ repoPath, matches }: CommitListProps) {
                         gitRef={ref}
                         onHoverChange={(hovering) => setHoveredTip(hovering ? commit.sha : null)}
                         pinned={ref.fullName === view.highlightRef}
-                        onClick={
-                          ref.type === 'tag'
-                            ? undefined
-                            : () => togglePinnedHighlight(repoPath, ref)
-                        }
                         onDoubleClick={() =>
                           void checkoutChoice(repoPath, checkoutChoiceForRef(ref, refs ?? []))
                         }

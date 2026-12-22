@@ -8,7 +8,6 @@ export function RefBadge({
   gitRef,
   onHoverChange,
   onDoubleClick,
-  onClick,
   pinned = false,
 }: {
   gitRef: Ref
@@ -16,8 +15,6 @@ export function RefBadge({
   onHoverChange?: (hovering: boolean) => void
   /** Double-click to check this ref out (the row's own double-click is skipped). */
   onDoubleClick?: () => void
-  /** Click to pin (or unpin) the branch's highlight. */
-  onClick?: () => void
   /** True while this branch's highlight is pinned. */
   pinned?: boolean
 }) {
@@ -27,11 +24,10 @@ export function RefBadge({
       title={
         gitRef.type === 'tag'
           ? `${gitRef.fullName}\nDouble-click to check out`
-          : `${gitRef.fullName}\nClick to highlight its commits, double-click to check out. Drag onto another branch or commit to merge, rebase or move it`
+          : `${gitRef.fullName}\nDouble-click to check out, right-click to highlight its commits. Drag onto another branch or commit to merge, rebase or move it`
       }
       data-ref={gitRef.fullName}
       data-pinned={pinned || undefined}
-      onClick={onClick}
       onMouseEnter={() => onHoverChange?.(true)}
       onMouseLeave={() => onHoverChange?.(false)}
       onDoubleClick={

@@ -162,26 +162,37 @@ test('orders the graph by branch (default) or by date, remembered', async () => 
   await app.close()
 })
 
-test('clicking a branch label keeps its commits highlighted until cleared', async () => {
+test('highlighting a branch from a menu keeps its commits highlighted until cleared', async () => {
   const repo = repoWithBranches()
   const { app, window } = await launch()
   await openRepo(app, window, repo.path)
   const rows = window.getByTestId('commit-row')
   const bar = window.getByTestId('pinned-highlight')
 
-  await rows.locator('[data-ref="refs/heads/side"]').click()
+  // Clicking a label only selects its commit. Pinning would show the bar and
+  // move the list down, making the second click of a double-click miss.
+  const label = rows.locator('[data-ref="refs/heads/side"]')
+  const before = await label.boundingBox()
+  await label.click()
+  await expect(rows.filter({ hasText: 'side work' })).toHaveAttribute('aria-selected', 'true')
+  await expect(bar).toBeHidden()
+  expect((await label.boundingBox())!.y).toBe(before!.y)
+
+  // The commit's right-click menu pins it.
+  await label.click({ button: 'right' })
+  await window.getByRole('menuitem', { name: 'Highlight side' }).click()
   await expect(bar).toContainText('Highlighting side')
   // Moving the pointer away (e.g. to scroll) keeps the highlight.
   await window.mouse.move(0, 0)
   await expect(rows.filter({ hasText: 'merge feature' })).toHaveAttribute('data-dimmed', 'true')
   await expect(rows.filter({ hasText: 'side work' })).not.toHaveAttribute('data-dimmed')
 
-  // Esc in the list clears it; so does clicking the label again.
+  // Esc in the list clears it.
   await window.getByRole('listbox', { name: 'Commits' }).press('Escape')
   await expect(bar).toBeHidden()
   await expect(rows.filter({ hasText: 'merge feature' })).not.toHaveAttribute('data-dimmed')
 
-  // From the commit's right-click menu, and from the sidebar.
+  // So does the bar's ✕. The sidebar's menu can pin too.
   await rows.filter({ hasText: 'side work' }).click({ button: 'right' })
   await window.getByRole('menuitem', { name: 'Highlight side' }).click()
   await expect(bar).toContainText('Highlighting side')
