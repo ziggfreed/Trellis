@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.14.3] - 2026-12-23
+
 ### Fixed
 
 - **Double-clicking a branch label in the history checks it out reliably.** The first click used to highlight the branch, which moved the list down so the second click missed. Clicking a label no longer highlights it; right-click it and choose **Highlight** instead.
