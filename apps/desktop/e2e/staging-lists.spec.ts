@@ -75,6 +75,68 @@ test('stages several files at once with Ctrl/Cmd+click and Shift+click', async (
   await app.close()
 })
 
+test('shows the changes to all the selected files, and stages a hunk from one of them', async () => {
+  const { repo, app, window } = await openWithChanges()
+  const file = (name: string) =>
+    row(window, 'Unstaged', name).getByRole('button', {
+      name: new RegExp(name.replace('.', '\\.')),
+    })
+  const combined = window.getByTestId('combined-patch-view')
+  const section = (name: string) => combined.getByRole('region', { name, exact: true })
+
+  // One file: just its own diff.
+  await file('c.txt').click()
+  await expect(window.getByTestId('patch-view')).toContainText('c.txt changed')
+  await expect(combined).toHaveCount(0)
+
+  // More files: all of them, in the list's order.
+  await file('a.txt').click({ modifiers: ['ControlOrMeta'] })
+  await file('b.txt').click({ modifiers: ['ControlOrMeta'] })
+  await expect(window.getByText('3 files selected')).toBeVisible()
+  for (const name of ['a.txt', 'b.txt', 'c.txt']) {
+    await expect(section(name)).toContainText(`${name} changed`)
+  }
+  const names = await combined
+    .getByTestId('combined-file')
+    .evaluateAll((sections) => sections.map((s) => s.getAttribute('aria-label')))
+  expect(names).toEqual(['a.txt', 'b.txt', 'c.txt'])
+
+  // Hunk buttons act on their own file, which then leaves the view.
+  await section('b.txt').getByRole('button', { name: 'Stage' }).click()
+  await expect.poll(() => staged(repo)).toEqual(['b.txt'])
+  await expect(section('b.txt')).toHaveCount(0)
+  await expect(section('a.txt')).toBeVisible()
+
+  // Ctrl+clicking a file off leaves the other one's diff, not the one removed.
+  await file('c.txt').click({ modifiers: ['ControlOrMeta'] })
+  await expect(combined).toHaveCount(0)
+  await expect(window.getByTestId('patch-view')).toContainText('a.txt changed')
+  await app.close()
+})
+
+test('loads the selected files’ diffs only as they are scrolled to', async () => {
+  const repo = createRepo()
+  const names = Array.from({ length: 60 }, (_, i) => `file-${i + 1}.txt`)
+  for (const name of names) repo.write(name, `${name}\n`)
+  repo.commit('many files')
+  for (const name of names) repo.write(name, `${name} changed\n`)
+  const { app, window } = await launch()
+  await openRepo(app, window, repo.path)
+  await window.getByRole('tab', { name: /Changes/ }).click()
+  await row(window, 'Unstaged', 'file-1.txt')
+    .getByRole('button', { name: /file-1\.txt/ })
+    .click()
+  await window.keyboard.press('Shift+End')
+
+  const combined = window.getByTestId('combined-patch-view')
+  await expect(window.getByText('60 files selected')).toBeVisible()
+  await expect(combined).toContainText('file-1.txt changed')
+  await expect(combined).not.toContainText('file-60.txt changed')
+  await combined.getByRole('region', { name: 'file-60.txt' }).scrollIntoViewIfNeeded()
+  await expect(combined).toContainText('file-60.txt changed')
+  await app.close()
+})
+
 test('drags selected files from Unstaged to Staged and back', async () => {
   const { repo, app, window } = await openWithChanges()
   await row(window, 'Unstaged', 'a.txt')

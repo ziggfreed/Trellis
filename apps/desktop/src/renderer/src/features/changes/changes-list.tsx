@@ -5,7 +5,8 @@
  * dragged, and its position is remembered.
  *
  * - Click a file to see its diff (and stage single hunks or lines there).
- * - Ctrl/Cmd+click and Shift+click select several files (file-selection.ts).
+ * - Ctrl/Cmd+click and Shift+click select several files (file-selection.ts);
+ *   the diff panel then shows all their changes (changes-diff.tsx).
  * - ↑/↓ move through the files (showing each diff), Shift+↑/↓ extend the
  *   selection, Home/End jump to the ends; ↓ from the last staged file goes
  *   on into Unstaged, and ↑ from the first unstaged file back up.
@@ -53,6 +54,7 @@ import { planSwap, swapChangesSomething } from './swap'
 import {
   NO_SELECTION,
   clickSelection,
+  focusAfterClick,
   selectedIn,
   type FileSelection,
   type ListArea,
@@ -84,10 +86,18 @@ const ROW_HEIGHT = 28
 /** Scrolls a list so the file at an index is rendered and on screen. */
 type Reveal = (index: number) => void
 
-export function ChangesList({ repoPath }: { repoPath: string }) {
+export function ChangesList({
+  repoPath,
+  selection,
+  setSelection,
+}: {
+  repoPath: string
+  /** The selected files; kept by the parent, since the diff panel shows them too. */
+  selection: FileSelection
+  setSelection: (selection: FileSelection) => void
+}) {
   const { data, error } = useStatus(repoPath)
   const [view, setView] = useRepoView(repoPath)
-  const [selection, setSelection] = useState<FileSelection>(NO_SELECTION)
   /** Each list's way to bring a row on screen, for arrow-key moves (set by the lists). */
   const reveal = useRef<Partial<Record<ListArea, Reveal>>>({})
   const layout = usePanelLayout('changes-files-layout', ['staged', 'unstaged'])
@@ -245,12 +255,14 @@ function FileListPane(props: PaneProps) {
   const move = async (paths: string[], keepSelected: boolean) => {
     const moving = entriesFor(paths)
     if (!moving.length) return
-    await (staged ? unstageEntries : stageEntries)(repoPath, moving)
+    // Before git runs, not after: the lists update straight away too, and the
+    // diff panel would otherwise drop to a single file until git finished.
     props.setSelection(
       keepSelected
         ? { area: other(area), paths: new Set(paths), anchor: paths[0] ?? null }
         : NO_SELECTION,
     )
+    await (staged ? unstageEntries : stageEntries)(repoPath, moving)
   }
   const stash = (paths: string[]) => void stashEntries(repoPath, entriesFor(paths))
   const discard = (paths: string[]) =>
@@ -396,13 +408,13 @@ function FileListPane(props: PaneProps) {
                   selected={selection.area === area && selection.paths.has(entry.path)}
                   focused={props.isFocused(entry)}
                   onClick={(event) => {
-                    props.setSelection(
-                      clickSelection(selection, area, entry.path, ordered, {
-                        toggle: event.ctrlKey || event.metaKey,
-                        range: event.shiftKey,
-                      }),
-                    )
-                    props.onFocus(entry)
+                    const next = clickSelection(selection, area, entry.path, ordered, {
+                      toggle: event.ctrlKey || event.metaKey,
+                      range: event.shiftKey,
+                    })
+                    props.setSelection(next)
+                    const focus = focusAfterClick(next, entry.path, ordered)
+                    props.onFocus(entries.find((e) => e.path === focus) ?? entry)
                   }}
                   onDoubleClick={() => void move(files, keep)}
                   onDragStart={(event) => {
@@ -464,7 +476,12 @@ function ConflictsSection(props: PaneProps & { conflicts: ChangeEntry[] }) {
             entry={entry}
             selected={false}
             focused={props.isFocused(entry)}
-            onClick={() => props.onFocus(entry)}
+            onClick={() => {
+              // Conflicts can't be part of a selection; drop it so the diff
+              // panel shows this file rather than the selected ones.
+              props.setSelection(NO_SELECTION)
+              props.onFocus(entry)
+            }}
           >
             <RowButton
               label="Open file"
