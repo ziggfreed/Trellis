@@ -468,16 +468,20 @@ export interface IpcContract {
     args: [path: string, files: { stage: string[]; unstage: string[] }]
     result: void
   }
-  /** Throw away working-tree changes. Untracked files are deleted. */
+  /**
+   * Throw away working-tree changes. Untracked files are deleted, and
+   * submodules go back to their recorded commit. Returns the submodules that
+   * still have changes (uncommitted ones of their own, which are kept).
+   */
   'repo:discard': {
     args: [path: string, files: { path: string; untracked: boolean }[]]
-    result: void
+    result: string[]
   }
   /**
    * Throw away staged AND unstaged changes, back to the last commit (files new
-   * since then are deleted). For a rename, pass both paths.
+   * since then are deleted). For a rename, pass both paths. Returns the same as repo:discard.
    */
-  'repo:discardAll': { args: [path: string, files: string[]]; result: void }
+  'repo:discardAll': { args: [path: string, files: string[]]; result: string[] }
   /** The diff of one file as hunks, for hunk and line staging. */
   'repo:getFilePatch': {
     args: [path: string, file: string, area: 'staged' | 'unstaged' | 'untracked']

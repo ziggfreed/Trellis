@@ -128,9 +128,27 @@ export async function discardEntries(repoPath: string, entries: ChangeEntry[]) {
   if (!ok) return
   const files = entries.map((e) => ({ path: e.path, untracked: e.change === 'untracked' }))
   await predictStatus(repoPath, (status) => afterDiscard(status, files))
-  await trackWrite(
+  const stillChanged = await trackWrite(
     repoPath,
     runAction(repoPath, () => api.invoke('repo:discard', repoPath, files), WORKING_TREE),
+  )
+  afterSubmoduleDiscard(repoPath, stillChanged)
+}
+
+/**
+ * Refresh the sidebar's submodule states (discarding can move a submodule
+ * back to its recorded commit), and explain any that are still listed.
+ */
+function afterSubmoduleDiscard(repoPath: string, stillChanged: string[] = []) {
+  void queryClient.invalidateQueries({ queryKey: [...repoKeys.all(repoPath), 'submodules'] })
+  if (!stillChanged.length) return
+  const one = stillChanged.length === 1
+  toast.info(
+    `${one ? stillChanged[0]! : `${stillChanged.length} submodules`} still ${one ? 'has' : 'have'} changes inside`,
+    {
+      description:
+        'Discarding here doesn’t touch uncommitted changes inside a submodule. Open it from the sidebar to discard them there.',
+    },
   )
 }
 
@@ -158,7 +176,7 @@ export async function discardStagedEntries(repoPath: string, entries: ChangeEntr
     destructive: true,
   })
   if (!ok) return
-  await trackWrite(
+  const stillChanged = await trackWrite(
     repoPath,
     runAction(
       repoPath,
@@ -166,6 +184,7 @@ export async function discardStagedEntries(repoPath: string, entries: ChangeEntr
       WORKING_TREE,
     ),
   )
+  afterSubmoduleDiscard(repoPath, stillChanged)
 }
 
 /**

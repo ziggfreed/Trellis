@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { runGit } from './run-git'
 import { remoteRunOptions, type RemoteOptions } from './write-ops'
+import { parseStatus } from './status'
 import type { Submodule } from './types'
 
 /**
@@ -88,6 +89,43 @@ export async function updateSubmodules(
     ['submodule', 'update', '--init', '--recursive', '--progress', '--', ...paths],
     remoteRunOptions(repoPath, options),
   )
+}
+
+/**
+ * Put submodules back at the commit recorded in the index, for discarding a
+ * moved submodule: `git restore` silently ignores submodules, so it can't.
+ * Paths that aren't submodules are ignored.
+ *
+ * Deliberately without --force: that would also wipe uncommitted edits
+ * inside the submodule, which undo has no copy of. Git keeps those edits,
+ * or refuses if they're in the way of the checkout.
+ *
+ * Returns the submodules that still show as changed afterwards, usually
+ * because they have uncommitted changes of their own.
+ */
+export async function discardSubmoduleChanges(
+  repoPath: string,
+  submodules: string[],
+): Promise<string[]> {
+  if (submodules.length === 0) return []
+  const env = { GIT_LITERAL_PATHSPECS: '1' }
+  // `submodule update` fails outright for a nested repository that isn't
+  // listed in .gitmodules, so leave those out; they're reported below.
+  const declared = new Set((await getSubmodules(repoPath)).map((s) => s.path))
+  const known = submodules.filter((path) => declared.has(path))
+  if (known.length) {
+    // --checkout overrides a configured update mode of merge, rebase or none.
+    await runGit(['submodule', 'update', '--checkout', '--recursive', '--', ...known], {
+      cwd: repoPath,
+    })
+  }
+  const { stdout } = await runGit(['status', '--porcelain=v2', '-z', '--', ...submodules], {
+    cwd: repoPath,
+    env,
+  })
+  return parseStatus(stdout)
+    .files.filter((file) => file.unstaged !== null)
+    .map((file) => file.path)
 }
 
 /** Copy submodule URLs from .gitmodules into the local config (after a URL change upstream). */

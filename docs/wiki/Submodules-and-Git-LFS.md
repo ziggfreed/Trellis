@@ -6,6 +6,7 @@ A submodule is another repository kept inside this one at a fixed commit, such a
 
 - After cloning, submodules show **Not set up yet**. Click one (or right-click it and choose **Set up**) to download it.
 - Click a set-up submodule to open it in its own tab.
+- If a submodule shows up in **Changes** because it moved to another commit, **Discard** puts it back at the recorded one. Uncommitted changes inside it are kept; open the submodule to discard those.
 - Right-click for **Update all submodules** and **Sync URLs**.
 - Add a new one with the **+** on the section, or **Add submodule…** in the command palette.
 

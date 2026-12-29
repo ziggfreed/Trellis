@@ -13,6 +13,7 @@ All notable changes to Trellis are listed here. The format follows
 ### Fixed
 
 - **Deleting a merged branch no longer warns about unmerged commits.** Trellis said a branch's commits weren't on any other branch when they were only missing from the branch you had checked out. It now checks every local and remote branch, and only warns if some commits really aren't on any of them.
+- **Discarding a submodule change works.** It did nothing before, so the change came straight back. The submodule now goes back to the commit your repository records, and undo returns it to where it was. Uncommitted changes inside the submodule are kept, and Trellis tells you if there are any.
 
 ## [0.15.0] - 2026-12-29
 
