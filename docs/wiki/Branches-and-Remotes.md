@@ -79,6 +79,8 @@ Pick the branch work is merged into (`main` by default), and Trellis sorts your 
 - **Remote branch deleted, not merged** and **Never pushed, not merged**: shown so you can decide, but not ticked, because they have changes that aren't on main.
 - **Remote branches merged into main**: branches on the server whose work is already on main. Tick them to delete them from the server too. They start unticked, because deleting a remote branch affects everyone and can't be undone.
 
+**Tick all** next to a section's name ticks every branch in it.
+
 Branches still in progress aren't listed, and `main`, `master`, `develop` and the checked-out branch are never offered. One [undo](Undo-and-Recovering-Work) brings deleted local branches back. Fetch first, so Trellis knows which remote branches have gone.
 
 ## Stacked branches

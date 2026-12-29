@@ -82,6 +82,41 @@ test('deleting a branch only warns when its commits are on no other branch', asy
   await app.close()
 })
 
+test('ticks a whole clean-up section at once, deleting only the local branches', async () => {
+  const { repo, remote } = repoWithRemote()
+  for (const name of ['gone-1', 'gone-2', 'local-1', 'local-2']) {
+    repo.git('switch', '-q', '-c', name, 'main')
+    repo.write(`${name}.txt`, `${name}\n`)
+    repo.commit(`${name} work`)
+    if (name.startsWith('gone')) repo.git('push', '-q', '-u', 'origin', name)
+  }
+  repo.git('switch', '-q', 'main')
+  execFileSync('git', ['-C', remote, 'branch', '-D', 'gone-1', 'gone-2'])
+  repo.git('fetch', '-q', '--prune', 'origin')
+
+  const { app, window } = await launch()
+  await openRepo(app, window, repo.path)
+  await sidebar(window).getByRole('button', { name: 'Clean up branches…' }).click()
+  const dialog = window.getByTestId('prune-dialog')
+  const section = (name: string) => dialog.getByRole('region', { name })
+  const gone = section('Remote branch deleted, not merged')
+  const local = section('Never pushed, not merged')
+
+  await local.getByRole('button', { name: 'Tick all' }).click()
+  await expect(dialog.getByRole('button', { name: 'Delete 2 branches' })).toBeVisible()
+  await local.getByRole('button', { name: 'Untick all' }).click()
+  await gone.getByRole('button', { name: 'Tick all' }).click()
+  await dialog.getByRole('button', { name: 'Delete 2 branches' }).click()
+
+  await expect(window.getByText('Deleted 2 branches')).toBeVisible()
+  expect(repo.git('branch', '--format=%(refname:short)').trim().split('\n')).toEqual([
+    'local-1',
+    'local-2',
+    'main',
+  ])
+  await app.close()
+})
+
 test('double-clicking a commit in the history checks out its branch', async () => {
   const repo = createRepo()
   repo.git('switch', '-q', '-c', 'feature')
