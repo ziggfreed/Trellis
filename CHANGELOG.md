@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.15.1] - 2026-12-29
+
 ### Added
 
 - **Tick all in every Clean up branches section.** Only the remote branches had it before; now you can tick all the branches whose remote was deleted, or all the ones never pushed, in one click.
