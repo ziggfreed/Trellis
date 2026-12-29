@@ -82,6 +82,25 @@ export function suggestedNames(groups: CleanupGroup[]): Set<string> {
 }
 
 /**
+ * Tick or untick all of `names` (one group), leaving other branches alone.
+ * `flipped` holds the names whose tick differs from the suggestion, so a
+ * name belongs in it exactly when the wanted tick isn't the suggested one.
+ */
+export function setTicks(
+  flipped: ReadonlySet<string>,
+  suggested: ReadonlySet<string>,
+  names: string[],
+  ticked: boolean,
+): Set<string> {
+  const next = new Set(flipped)
+  for (const name of names) {
+    if (suggested.has(name) === ticked) next.delete(name)
+    else next.add(name)
+  }
+  return next
+}
+
+/**
  * Of the chosen branches, the ones that need `git branch -D`: everything git
  * itself doesn't consider merged (squash-merged ones included).
  */

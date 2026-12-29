@@ -313,7 +313,7 @@ export async function deleteBranch(repo: string, branch: Ref) {
   const remote = branch.upstream && !branch.upstreamGone ? branch.upstream : null
   const answer = await confirmWithOptions({
     title: `Delete branch ${branch.name}?`,
-    description: 'Git refuses if the branch has commits that aren’t merged anywhere else.',
+    description: 'You’ll be asked again if it has commits that aren’t on any other branch.',
     confirmLabel: 'Delete',
     destructive: true,
     ...(remote ? { checkbox: { label: `Also delete ${remote} on the remote` } } : {}),
@@ -330,7 +330,8 @@ export async function deleteBranch(repo: string, branch: Ref) {
     // The branch has commits that would be lost. Offer to delete it anyway.
     const force = await confirmDialog({
       title: `${branch.name} has unmerged commits`,
-      description: 'Its commits aren’t on any other branch. Deleting it anyway may lose them.',
+      description:
+        'Some of its commits aren’t on any other branch. Deleting it anyway may lose them.',
       confirmLabel: 'Delete anyway',
       destructive: true,
     })

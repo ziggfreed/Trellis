@@ -5,6 +5,7 @@
  *   - squash- or rebase-merged into it (ticked; git can't see these),
  *   - not merged, but their remote branch was deleted (unticked),
  *   - not merged and never pushed (unticked).
+ * Each group has a "Tick all" button when it lists several branches.
  * The ticked ones are deleted in one go, and a single Ctrl/Cmd+Z brings them
  * back. The grouping rules live in branch-cleanup.ts.
  *
@@ -36,7 +37,7 @@ import {
 import { useRefs, useStatus } from '@/features/repos/use-repo-data'
 import { localBranches } from '@/features/sidebar/group-refs'
 import { REMOTE_STATE_TEXT, branchRemoteState } from '@/features/sidebar/branch-remote-state'
-import { byRemote, groupCleanup, namesToForce, suggestedNames } from './branch-cleanup'
+import { byRemote, groupCleanup, namesToForce, setTicks, suggestedNames } from './branch-cleanup'
 import { confirmDialog } from '@/features/dialogs/dialog-store'
 import { trackOperation } from '@/features/repo-actions/operations-store'
 import { queryClient, repoKeys } from '@/lib/query-client'
@@ -168,7 +169,8 @@ function PruneContent({ repo }: { repo: string }) {
         <DialogTitle>Clean up branches</DialogTitle>
         <DialogDescription>
           Finds local branches that are finished: merged into the target branch, or left behind
-          after their remote branch was deleted. Remote branches aren’t touched.
+          after their remote branch was deleted. Remote branches are only deleted if you tick them
+          at the bottom.
         </DialogDescription>
       </DialogHeader>
       <label className="flex items-center gap-2 text-sm">
@@ -201,7 +203,22 @@ function PruneContent({ repo }: { repo: string }) {
         ) : (
           groups.map((group) => (
             <section key={group.id} aria-label={group.title} data-group={group.id}>
-              <h3 className="text-sm font-medium">{group.title}</h3>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-medium">{group.title}</h3>
+                <TickAllButton
+                  ticks={group.branches.map((b) => isTicked(b.name))}
+                  onTickAll={(all) =>
+                    setFlipped((set) =>
+                      setTicks(
+                        set,
+                        suggested,
+                        group.branches.map((b) => b.name),
+                        all,
+                      ),
+                    )
+                  }
+                />
+              </div>
               <p className="mb-1 text-xs text-muted-foreground">{group.description}</p>
               <ul className="space-y-1">
                 {group.branches.map((branch) => (
@@ -269,6 +286,21 @@ function deleteLabel(local: number, remote: number) {
   return `Delete ${local} local + ${remote} remote`
 }
 
+/** "Tick all" / "Untick all" for a group; not shown for a single branch. */
+function TickAllButton(props: { ticks: boolean[]; onTickAll: (all: boolean) => void }) {
+  if (props.ticks.length < 2) return null
+  const allTicked = props.ticks.every(Boolean)
+  return (
+    <button
+      type="button"
+      className="ml-auto shrink-0 text-xs text-muted-foreground underline hover:text-foreground"
+      onClick={() => props.onTickAll(!allTicked)}
+    >
+      {allTicked ? 'Untick all' : 'Tick all'}
+    </button>
+  )
+}
+
 /** The "Remote branches merged into …" part of the list. */
 function RemoteSection(props: {
   target: string
@@ -279,20 +311,14 @@ function RemoteSection(props: {
   onToggle: (name: string) => void
   onTickAll: (all: boolean) => void
 }) {
-  const allTicked = props.branches.length > 0 && props.ticked.size === props.branches.length
   return (
     <section aria-label="Remote branches" data-group="remote" className="border-t pt-2">
       <div className="flex items-center gap-2">
         <h3 className="text-sm font-medium">Remote branches merged into {props.target}</h3>
-        {props.branches.length > 1 && (
-          <button
-            type="button"
-            className="ml-auto text-xs text-muted-foreground underline hover:text-foreground"
-            onClick={() => props.onTickAll(!allTicked)}
-          >
-            {allTicked ? 'Untick all' : 'Tick all'}
-          </button>
-        )}
+        <TickAllButton
+          ticks={props.branches.map((b) => props.ticked.has(b.name))}
+          onTickAll={props.onTickAll}
+        />
       </div>
       <p className="mb-1 text-xs text-muted-foreground">
         Deleted from the server for everyone, and undo can’t bring them back. Fetch first so this

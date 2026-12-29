@@ -6,6 +6,14 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Tick all in every Clean up branches section.** Only the remote branches had it before; now you can tick all the branches whose remote was deleted, or all the ones never pushed, in one click.
+
+### Fixed
+
+- **Deleting a merged branch no longer warns about unmerged commits.** Trellis said a branch's commits weren't on any other branch when they were only missing from the branch you had checked out. It now checks every local and remote branch, and only warns if some commits really aren't on any of them.
+
 ## [0.15.0] - 2026-12-29
 
 ### Added
