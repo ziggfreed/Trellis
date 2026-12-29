@@ -6,6 +6,8 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-29
+
 ### Fixed
 
 - **Discarding a submodule change works.** It did nothing before, so the change came straight back. The submodule now goes back to the commit your repository records, and undo returns it to where it was. Uncommitted changes inside the submodule are kept, and Trellis tells you if there are any.
