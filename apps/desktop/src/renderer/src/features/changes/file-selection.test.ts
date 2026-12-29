@@ -3,6 +3,8 @@ import {
   NO_SELECTION,
   clickSelection,
   filesForRow,
+  filesToShow,
+  focusAfterClick,
   keySelection,
   selectedIn,
   type FileSelection,
@@ -48,6 +50,38 @@ describe('file selection', () => {
     expect(selectedIn(s, 'unstaged', ['b', 'c'])).toEqual(['b'])
     expect(filesForRow(s, 'unstaged', 'a', files)).toEqual(['a', 'b'])
     expect(filesForRow(s, 'unstaged', 'd', files)).toEqual(['d'])
+  })
+})
+
+describe('what the diff panel shows', () => {
+  const select = (...paths: string[]): FileSelection => ({
+    area: 'unstaged',
+    paths: new Set(paths),
+    anchor: paths[0] ?? null,
+  })
+
+  it('shows all the selected files in list order, whatever order they were clicked in', () => {
+    expect(filesToShow(select('c', 'a'), { staged: ['a'], unstaged: files })).toEqual({
+      area: 'unstaged',
+      paths: ['a', 'c'],
+    })
+  })
+
+  it('leaves it to the current file when fewer than two are selected', () => {
+    const lists = { staged: [], unstaged: files }
+    expect(filesToShow(NO_SELECTION, lists)).toBeNull()
+    expect(filesToShow(select('a'), lists)).toBeNull()
+  })
+
+  it('drops files that left the list, down to none', () => {
+    expect(filesToShow(select('a', 'b'), { staged: ['a'], unstaged: ['b'] })?.paths).toEqual(['b'])
+    expect(filesToShow(select('a', 'b'), { staged: ['a', 'b'], unstaged: [] })).toBeNull()
+  })
+
+  it('moves to a file still selected when one is Ctrl+clicked off', () => {
+    expect(focusAfterClick(select('a', 'c'), 'c', files)).toBe('c')
+    expect(focusAfterClick(select('a', 'c'), 'b', files)).toBe('c')
+    expect(focusAfterClick(select(), 'b', files)).toBe('b')
   })
 })
 

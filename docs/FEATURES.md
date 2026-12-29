@@ -67,6 +67,7 @@ Status key: ⬜ not started · 🟨 in progress · ✅ done
 | P1  | Word-level (intra-line) highlighting, whitespace toggle, context-lines control | 🟨 intra-line done                   |
 | P1  | Image diff (side by side, swipe, onion skin)                                   | ✅                                   |
 | P2  | Rendered Markdown diff, JSON-aware diff                                        | ✅                                   |
+| P1  | Combined diff of all the selected files (Changes view)                         | ✅                                   |
 | P2  | Edit the file directly in the diff                                             | ✅ working-tree files (Changes view) |
 
 ## 5. Branches, remotes & syncing

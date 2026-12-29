@@ -6,6 +6,10 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **See the changes to several files at once.** Select more than one file in the Changes view (`Ctrl`/`Cmd`+click or `Shift`+click) and the right panel shows all their changes in one scrolling list, where you can still stage, unstage or discard single hunks and lines.
+
 ## [0.14.3] - 2026-12-23
 
 ### Fixed

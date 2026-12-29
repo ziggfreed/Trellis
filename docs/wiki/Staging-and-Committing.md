@@ -19,7 +19,7 @@ Both lists are ordered by folder, then by file name, so all the changes in one f
 - **Double-click** a file to move it between the lists.
 - **Swap** the two lists with the arrows on the Staged header (or **Swap staged and unstaged files** in the command palette): staged files become unstaged and unstaged ones (new files too) become staged. Files that are partly staged (with both staged and unstaged changes) stay as they are. **Undo** reverses the whole swap.
 - **Drag** files from one list to the other.
-- **Select several files** with `Ctrl`+click (or `Cmd`+click) and `Shift`+click for a range. The header buttons then say **Stage selected**, **Stash selected** and so on, and act on just those files.
+- **Select several files** with `Ctrl`+click (or `Cmd`+click) and `Shift`+click for a range. The header buttons then say **Stage selected**, **Stash selected** and so on, and act on just those files. The panel on the right shows the changes to all of them, one file after another, with the same buttons for staging hunks and lines.
 - **Use the keyboard**: with a file focused, `↑`/`↓` move through the files and show each diff (from the last staged file, `↓` carries on into Unstaged), `Shift`+`↑`/`↓` extends the selection, and `Home`/`End` jump to the first or last file.
 
 Staged files move back with **−** (or **Unstage all** on the Staged header).

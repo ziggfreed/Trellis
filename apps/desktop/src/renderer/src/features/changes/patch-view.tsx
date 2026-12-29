@@ -16,6 +16,9 @@
  * The header's view switch also offers Edit (change a working-tree file in
  * place) and, for Markdown and JSON files, Rendered / Data views; those live
  * in file-alternate-view.tsx.
+ *
+ * With several files selected, combined-patch-view.tsx shows one of these per
+ * file, `embedded` in a single scrolling list.
  */
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -56,9 +59,15 @@ interface PatchViewProps {
   file: string
   /** 'staged' shows HEAD→index; 'unstaged' shows index→working tree. */
   area: 'staged' | 'unstaged'
+  /**
+   * One of several files in a scrolling list: as tall as its content, with a
+   * header that sticks to the top, and only the hunk view (the others need a
+   * panel of their own).
+   */
+  embedded?: boolean
 }
 
-export function PatchView({ repoPath, file, area }: PatchViewProps) {
+export function PatchView({ repoPath, file, area, embedded = false }: PatchViewProps) {
   const status = useStatus(repoPath).data
   const entry = status?.files.find((f) => f.path === file)
   const untracked = area === 'unstaged' && entry?.unstaged === 'untracked'
@@ -66,7 +75,9 @@ export function PatchView({ repoPath, file, area }: PatchViewProps) {
   const patchArea = untracked ? 'untracked' : area
   // Only files on disk can be edited (not staged snapshots or deleted files).
   const editable = area === 'unstaged' && !conflicted && entry?.unstaged !== 'deleted'
-  const modes: DiffMode[] = ['diff', ...specialViews(file), ...(editable ? ['edit' as const] : [])]
+  const modes: DiffMode[] = embedded
+    ? ['diff']
+    : ['diff', ...specialViews(file), ...(editable ? ['edit' as const] : [])]
   const [chosenMode, setChosenMode] = useState<DiffMode>('diff')
   const mode = modes.includes(chosenMode) ? chosenMode : 'diff'
   const [dirty, setDirty] = useState(false)
@@ -140,13 +151,18 @@ export function PatchView({ repoPath, file, area }: PatchViewProps) {
   }, [patch, parser])
 
   const header = (
-    <div className="flex h-9 shrink-0 items-center gap-2 border-b px-3 text-sm">
+    <div
+      className={cn(
+        'flex h-9 shrink-0 items-center gap-2 border-b px-3 text-sm',
+        embedded && 'sticky top-0 z-20 bg-background',
+      )}
+    >
       <FilePath path={file} />
       <span className="text-xs text-muted-foreground">
         {area === 'staged' ? 'Staged' : untracked ? 'Untracked' : 'Unstaged'}
       </span>
       <div className="ml-auto flex items-center gap-2">
-        {mode === 'diff' && !conflicted && <DiffLayoutButtons />}
+        {mode === 'diff' && !conflicted && !embedded && <DiffLayoutButtons />}
         <ViewSwitch
           modes={modes}
           mode={mode}
@@ -187,10 +203,16 @@ export function PatchView({ repoPath, file, area }: PatchViewProps) {
 
   let body: React.ReactNode = null
   if (error) body = <Message className="text-destructive">{error.message}</Message>
-  else if (isPending) body = null
+  // In a list, hold some space while loading, so files further down don't
+  // all come into view (and load) at once.
+  else if (isPending) body = embedded ? <div className="h-40" /> : null
   else if (!patch) body = <Message>No changes.</Message>
   else if (patch.binary && isImagePath(file))
-    body = <ImageDiffView repoPath={repoPath} target={{ kind: area, path: file }} />
+    body = (
+      <div className={embedded ? 'h-96' : 'h-full'}>
+        <ImageDiffView repoPath={repoPath} target={{ kind: area, path: file }} />
+      </div>
+    )
   else if (patch.binary) body = <Message>Binary file. Stage or discard it from the list.</Message>
   else {
     // Line-level unstage/discard of a whole new or deleted file can't be
@@ -238,9 +260,19 @@ export function PatchView({ repoPath, file, area }: PatchViewProps) {
 
     let rendered = 0
     body = (
-      <div className="h-full overflow-auto font-mono text-xs select-text" data-testid="patch-view">
+      <div
+        className={cn('font-mono text-xs select-text', !embedded && 'flex h-full min-h-0 flex-col')}
+        data-testid="patch-view"
+      >
         {selected.size > 0 && (
-          <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-accent px-3 py-1 font-sans">
+          // Outside the scrolling part below, so that in a list it can stick
+          // under the file's header (h-9) as the whole list scrolls.
+          <div
+            className={cn(
+              'flex shrink-0 items-center gap-2 border-b bg-accent px-3 py-1 font-sans',
+              embedded && 'sticky top-9 z-10',
+            )}
+          >
             <span className="text-sm">
               {selected.size} {selected.size === 1 ? 'line' : 'lines'} selected
             </span>
@@ -253,79 +285,89 @@ export function PatchView({ repoPath, file, area }: PatchViewProps) {
             </div>
           </div>
         )}
-        {patch.hunks.map((hunk, hunkIndex) => {
-          if (rendered >= MAX_LINES) return null
-          const lineProps = (index: number) => {
-            const line = hunk.lines[index]!
-            const id = lineId(hunkIndex, index)
-            const selectable = line.kind !== 'context' && (area !== 'staged' || reversePartialOk)
-            return {
-              line,
-              segments: highlighted?.[hunkIndex]?.[index],
-              selected: selected.has(id),
-              onClick: selectable
-                ? (event: React.MouseEvent) =>
-                    setSelection({
-                      patch,
-                      ids:
-                        event.shiftKey && anchor
-                          ? selectRange(selected, ordered, anchor, id)
-                          : toggleLine(selected, id),
-                      anchor: id,
-                    })
-                : undefined,
+        <div className={embedded ? 'overflow-x-auto' : 'min-h-0 flex-1 overflow-auto'}>
+          {patch.hunks.map((hunk, hunkIndex) => {
+            if (rendered >= MAX_LINES) return null
+            const lineProps = (index: number) => {
+              const line = hunk.lines[index]!
+              const id = lineId(hunkIndex, index)
+              const selectable = line.kind !== 'context' && (area !== 'staged' || reversePartialOk)
+              return {
+                line,
+                segments: highlighted?.[hunkIndex]?.[index],
+                selected: selected.has(id),
+                onClick: selectable
+                  ? (event: React.MouseEvent) =>
+                      setSelection({
+                        patch,
+                        ids:
+                          event.shiftKey && anchor
+                            ? selectRange(selected, ordered, anchor, id)
+                            : toggleLine(selected, id),
+                        anchor: id,
+                      })
+                  : undefined,
+              }
             }
-          }
-          return (
-            <div key={hunkIndex} className="border-b">
-              <div className="flex items-center gap-2 bg-muted px-3 py-0.5 text-muted-foreground">
-                <span className="truncate">
-                  @@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},{hunk.newCount} @@{' '}
-                  {hunk.context}
-                </span>
-                <div className="ml-auto flex gap-1 font-sans">
-                  {actionsFor(hunkLineIds(patch, hunkIndex))}
+            return (
+              <div key={hunkIndex} className="border-b">
+                <div className="flex items-center gap-2 bg-muted px-3 py-0.5 text-muted-foreground">
+                  <span className="truncate">
+                    @@ -{hunk.oldStart},{hunk.oldCount} +{hunk.newStart},{hunk.newCount} @@{' '}
+                    {hunk.context}
+                  </span>
+                  <div className="ml-auto flex gap-1 font-sans">
+                    {actionsFor(hunkLineIds(patch, hunkIndex))}
+                  </div>
                 </div>
+                {split
+                  ? splitRows(hunk.lines).map((row, rowIndex) => {
+                      if (rendered++ >= MAX_LINES) return null
+                      return (
+                        <div key={rowIndex} className="flex" data-testid="split-row">
+                          <div className="flex w-1/2 min-w-0 flex-col border-r">
+                            {row.left !== null ? (
+                              <Line {...lineProps(row.left)} side="old" />
+                            ) : (
+                              <EmptySide />
+                            )}
+                          </div>
+                          <div className="flex w-1/2 min-w-0 flex-col">
+                            {row.right !== null ? (
+                              <Line {...lineProps(row.right)} side="new" />
+                            ) : (
+                              <EmptySide />
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })
+                  : hunk.lines.map((_, index) => {
+                      if (rendered++ >= MAX_LINES) return null
+                      return <Line key={index} {...lineProps(index)} />
+                    })}
               </div>
-              {split
-                ? splitRows(hunk.lines).map((row, rowIndex) => {
-                    if (rendered++ >= MAX_LINES) return null
-                    return (
-                      <div key={rowIndex} className="flex" data-testid="split-row">
-                        <div className="flex w-1/2 min-w-0 flex-col border-r">
-                          {row.left !== null ? (
-                            <Line {...lineProps(row.left)} side="old" />
-                          ) : (
-                            <EmptySide />
-                          )}
-                        </div>
-                        <div className="flex w-1/2 min-w-0 flex-col">
-                          {row.right !== null ? (
-                            <Line {...lineProps(row.right)} side="new" />
-                          ) : (
-                            <EmptySide />
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })
-                : hunk.lines.map((_, index) => {
-                    if (rendered++ >= MAX_LINES) return null
-                    return <Line key={index} {...lineProps(index)} />
-                  })}
-            </div>
-          )
-        })}
-        {rendered > MAX_LINES && (
-          <Message>
-            This diff is too large to show completely. Stage or discard the whole file from the
-            list.
-          </Message>
-        )}
+            )
+          })}
+          {rendered > MAX_LINES && (
+            <Message>
+              This diff is too large to show completely. Stage or discard the whole file from the
+              list.
+            </Message>
+          )}
+        </div>
       </div>
     )
   }
 
+  if (embedded) {
+    return (
+      <>
+        {header}
+        {body}
+      </>
+    )
+  }
   return (
     <div className="flex h-full min-h-0 flex-col">
       {header}

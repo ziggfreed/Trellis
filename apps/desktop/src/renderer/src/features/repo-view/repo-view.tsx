@@ -15,6 +15,7 @@
  * All panels can be resized by dragging the dividers; their sizes are kept
  * between launches (features/layout/panel-layout.ts).
  */
+import { useState } from 'react'
 import {
   Code,
   FilePen,
@@ -38,7 +39,8 @@ import { useDraftPaths } from '@/features/files/drafts'
 import { CommitDetails } from '@/features/history/commit-details'
 import { ChangesList } from '@/features/changes/changes-list'
 import { CommitBox } from '@/features/changes/commit-box'
-import { PatchView } from '@/features/changes/patch-view'
+import { ChangesDiff } from '@/features/changes/changes-diff'
+import { NO_SELECTION, type FileSelection } from '@/features/changes/file-selection'
 import { DiffPanel } from '@/features/diff/diff-panel'
 import { useRepoView } from './repo-view-store'
 import { usePanelLayout } from '@/features/layout/panel-layout'
@@ -215,33 +217,21 @@ function HistoryLayout({ repoPath }: { repoPath: string }) {
 
 /** Changes view: changed files and the commit box on the left, the diff on the right. */
 function ChangesLayout({ repoPath }: { repoPath: string }) {
-  const [view] = useRepoView(repoPath)
+  const [selection, setSelection] = useState<FileSelection>(NO_SELECTION)
   const layout = usePanelLayout('changes-layout', ['files', 'diff'])
-  const file = view.selectedFile
   return (
     <ResizablePanelGroup orientation="horizontal" {...layout}>
       <ResizablePanel id="files" defaultSize="35%" minSize="20%">
         <div className="flex h-full min-h-0 flex-col">
           <div className="min-h-0 flex-1">
-            <ChangesList repoPath={repoPath} />
+            <ChangesList repoPath={repoPath} selection={selection} setSelection={setSelection} />
           </div>
           <CommitBox repoPath={repoPath} />
         </div>
       </ResizablePanel>
       <ResizableHandle />
       <ResizablePanel id="diff" minSize="30%">
-        {file && (file.kind === 'staged' || file.kind === 'unstaged') ? (
-          <PatchView
-            key={`${file.kind}:${file.path}`}
-            repoPath={repoPath}
-            file={file.path}
-            area={file.kind}
-          />
-        ) : (
-          <p className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            Select a file to see its changes.
-          </p>
-        )}
+        <ChangesDiff repoPath={repoPath} selection={selection} />
       </ResizablePanel>
     </ResizablePanelGroup>
   )

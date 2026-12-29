@@ -9,7 +9,8 @@
  *
  * A selection belongs to one list (Staged or Unstaged); clicking in the other
  * list starts a new one. The selected files are what the list's buttons,
- * right-click menu and drag and drop act on.
+ * right-click menu and drag and drop act on, and what the diff panel shows
+ * (see `filesToShow`).
  */
 
 export type ListArea = 'staged' | 'unstaged'
@@ -54,6 +55,32 @@ export function clickSelection(
 export function selectedIn(selection: FileSelection, area: ListArea, ordered: string[]): string[] {
   if (selection.area !== area) return []
   return ordered.filter((path) => selection.paths.has(path))
+}
+
+/**
+ * The file that becomes the current one (its diff shown when it's the only
+ * one) after clicking `path`. That's the clicked file, unless Ctrl/Cmd+click
+ * just removed it from the selection: then it's the last file still selected.
+ */
+export function focusAfterClick(selection: FileSelection, path: string, ordered: string[]): string {
+  if (selection.paths.has(path)) return path
+  return ordered.findLast((p) => selection.paths.has(p)) ?? path
+}
+
+/**
+ * The files whose changes the diff panel shows because several are selected,
+ * in list order. Null when it should show just the current file instead.
+ *
+ * One path is returned when files have left the list since they were
+ * selected (staged hunk by hunk, say) and only one of them remains.
+ */
+export function filesToShow(
+  selection: FileSelection,
+  lists: Record<ListArea, string[]>,
+): { area: ListArea; paths: string[] } | null {
+  if (!selection.area || selection.paths.size < 2) return null
+  const paths = selectedIn(selection, selection.area, lists[selection.area])
+  return paths.length ? { area: selection.area, paths } : null
 }
 
 /**
