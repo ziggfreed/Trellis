@@ -1,12 +1,15 @@
 /** Submodules and Git LFS helpers. */
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  discardAllChanges,
+  discardFiles,
   forgetLfsVersion,
   getBisectState,
   getLfsPatterns,
   getLfsVersion,
+  getStatus,
   getSubmodules,
   lfsTrack,
   lfsUntrack,
@@ -16,6 +19,10 @@ import {
   parseLfsPatterns,
   parseLfsPointer,
   parseSubmoduleStatus,
+  recordOperation,
+  redo,
+  runGit,
+  undo,
   updateSubmodules,
 } from '../src'
 import { createTempRepo, type TempRepo } from './helpers'
@@ -83,6 +90,65 @@ describe('submodules', () => {
     // A fresh submodule checkout follows the machine's line-ending setting (CRLF on Windows).
     const readme = await readFile(join(clone.path, 'lib', 'README.md'), 'utf8')
     expect(readme.replace(/\r\n/g, '\n')).toBe('# test\n')
+  })
+
+  /** A project whose submodule `lib` has moved to a newer commit than recorded. */
+  async function movedSubmodule() {
+    const library = await repo()
+    const project = await repo()
+    await project.git('-c', 'protocol.file.allow=always', 'submodule', 'add', library.path, 'lib')
+    await project.commit('add lib')
+    const lib = join(project.path, 'lib')
+    const git = async (...args: string[]) => (await runGit(args, { cwd: lib })).stdout.trim()
+    const recorded = await git('rev-parse', 'HEAD')
+    await git(
+      ...['-c', 'user.name=T', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false'],
+      ...['commit', '-q', '--allow-empty', '-m', 'newer'],
+    )
+    const moved = await git('rev-parse', 'HEAD')
+    const head = () => git('rev-parse', 'HEAD')
+    const changes = async () => (await getStatus(project.path)).files.map((f) => f.path)
+    expect(await changes()).toEqual(['lib'])
+    return { project, lib, recorded, moved, head, changes }
+  }
+  const LIB = [{ path: 'lib', untracked: false }]
+
+  it('discards a moved submodule by checking out the recorded commit', async () => {
+    const { project, recorded, head, changes } = await movedSubmodule()
+    await project.write('README.md', 'changed\n')
+    const files = [...LIB, { path: 'README.md', untracked: false }]
+    expect(await discardFiles(project.path, files)).toEqual([])
+    expect(await head()).toBe(recorded)
+    expect(await changes()).toEqual([])
+  })
+
+  it('discards a staged submodule change', async () => {
+    const { project, recorded, head, changes } = await movedSubmodule()
+    await project.git('add', 'lib')
+    expect(await discardAllChanges(project.path, ['lib'])).toEqual([])
+    expect(await head()).toBe(recorded)
+    expect(await changes()).toEqual([])
+  })
+
+  it('undoes and redoes discarding a submodule', async () => {
+    const { project, recorded, moved, head, changes } = await movedSubmodule()
+    await recordOperation(project.path, 'Discard', { worktree: true, untracked: true }, () =>
+      discardFiles(project.path, LIB),
+    )
+    await undo(project.path)
+    expect(await head()).toBe(moved)
+    expect(await changes()).toEqual(['lib'])
+    await redo(project.path)
+    expect(await head()).toBe(recorded)
+    expect(await changes()).toEqual([])
+  })
+
+  it('keeps uncommitted edits inside a discarded submodule, and reports it', async () => {
+    const { project, lib, recorded, head } = await movedSubmodule()
+    await writeFile(join(lib, 'README.md'), 'precious\n')
+    expect(await discardFiles(project.path, LIB)).toEqual(['lib'])
+    expect(await head()).toBe(recorded)
+    expect(await readFile(join(lib, 'README.md'), 'utf8')).toBe('precious\n')
   })
 
   it('is empty without submodules', async () => {

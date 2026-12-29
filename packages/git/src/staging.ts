@@ -13,6 +13,7 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { runGit } from './run-git'
+import { discardSubmoduleChanges } from './submodules'
 import { parsePatch, type FilePatch } from './patch'
 
 const LITERAL = { GIT_LITERAL_PATHSPECS: '1' }
@@ -73,19 +74,47 @@ export async function swapStaged(
 /**
  * Throw away working-tree changes. Tracked files go back to their staged
  * (or committed) version; untracked files are DELETED. This can't be undone.
+ * Submodules go back to their recorded commit.
+ *
+ * Returns the submodules that still have changes (see discardSubmoduleChanges).
  */
 export async function discardFiles(
   repoPath: string,
   files: { path: string; untracked: boolean }[],
-): Promise<void> {
+): Promise<string[]> {
   const tracked = files.filter((f) => !f.untracked).map((f) => f.path)
   const untracked = files.filter((f) => f.untracked).map((f) => f.path)
+  // Submodules first: this is the step most likely to fail (it may need to
+  // fetch), and a failed discard isn't recorded for undo, so fail before
+  // touching any files.
+  const stillChanged = await discardSubmoduleChanges(
+    repoPath,
+    await findSubmodules(repoPath, tracked),
+  )
   await forPathBatches(tracked, (batch) =>
     runGit(['restore', '--worktree', '--', ...batch], { cwd: repoPath, env: LITERAL }),
   )
   await forPathBatches(untracked, (batch) =>
     runGit(['clean', '-f', '-q', '--', ...batch], { cwd: repoPath, env: LITERAL }),
   )
+  return stillChanged
+}
+
+/** Which of `paths` are submodules: the index stores those with mode 160000. */
+async function findSubmodules(repoPath: string, paths: string[]): Promise<string[]> {
+  const found: string[] = []
+  await forPathBatches(paths, async (batch) => {
+    const { stdout } = await runGit(['ls-files', '--stage', '-z', '--', ...batch], {
+      cwd: repoPath,
+      env: LITERAL,
+    })
+    // "<mode> <sha> <stage>\t<path>"; a stage other than 0 is a conflict.
+    for (const entry of stdout.split('\0')) {
+      const match = /^160000 \S+ 0\t(.+)$/s.exec(entry)
+      if (match) found.push(match[1]!)
+    }
+  })
+  return found
 }
 
 /**
@@ -94,8 +123,9 @@ export async function discardFiles(
  * Used by "Discard" in the Staged list. This can't be undone.
  *
  * For a rename, pass both the new and the old path.
+ * Returns the submodules that still have changes, like discardFiles.
  */
-export async function discardAllChanges(repoPath: string, paths: string[]): Promise<void> {
+export async function discardAllChanges(repoPath: string, paths: string[]): Promise<string[]> {
   // Unstaging first turns this into the plain "discard unstaged" case:
   // new files become untracked (deleted below), the rest go back to HEAD.
   await unstageFiles(repoPath, paths)
@@ -107,7 +137,7 @@ export async function discardAllChanges(repoPath: string, paths: string[]): Prom
     })
     for (const path of stdout.split('\0')) if (path) untracked.add(path)
   })
-  await discardFiles(
+  return discardFiles(
     repoPath,
     paths.map((path) => ({ path, untracked: untracked.has(path) })),
   )

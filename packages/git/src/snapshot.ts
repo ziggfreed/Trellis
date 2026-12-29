@@ -230,6 +230,7 @@ export async function restoreSnapshot(
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+    await restoreSubmodules(repoPath, target.worktreeTree, current.worktreeTree)
   }
 
   // 4. Index. An unborn branch with no snapshot index means "empty index".
@@ -237,6 +238,34 @@ export async function restoreSnapshot(
   else await runGit(['read-tree', '--empty'], { cwd: repoPath })
   // Refresh cached file timestamps so `git status` doesn't report false changes.
   await runGit(['update-index', '-q', '--refresh'], { cwd: repoPath, okExitCodes: [0, 1] })
+}
+
+/**
+ * Check out submodules at the commits they were on in `targetTree`, where
+ * that differs from now. checkout-index only writes files, so without this
+ * undoing the discard of a moved submodule would do nothing.
+ */
+async function restoreSubmodules(
+  repoPath: string,
+  targetTree: string,
+  currentTree: string,
+): Promise<void> {
+  const { stdout } = await runGit(
+    ['diff-tree', '-r', '-z', '--raw', '--no-abbrev', '--no-renames', currentTree, targetTree],
+    { cwd: repoPath },
+  )
+  // Pairs of ":<old mode> <new mode> <old sha> <new sha> <status>" and path.
+  const fields = stdout.split('\0')
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const sha = /^:160000 160000 \S+ (\S+) /.exec(fields[i]!)?.[1]
+    const path = join(repoPath, fields[i + 1]!)
+    // Without its own .git the folder isn't set up, and git would run the
+    // checkout in the outer repository instead.
+    if (!sha || !existsSync(join(path, '.git'))) continue
+    // Git refuses if uncommitted edits in the submodule are in the way. Carry
+    // on then: stopping here would leave the outer repository half restored.
+    await runGit(['checkout', '-q', '--detach', sha], { cwd: path, okExitCodes: [0, 1, 128] })
+  }
 }
 
 /** After deleting `file`, remove folders it leaves empty (up to the repo root). */

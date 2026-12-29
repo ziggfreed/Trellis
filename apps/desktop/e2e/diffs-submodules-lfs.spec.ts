@@ -151,3 +151,30 @@ test('lists submodules, sets one up, and opens it in a tab', async () => {
   await expect(window.getByRole('tab', { name: 'lib' })).toHaveAttribute('aria-selected', 'true')
   await app.close()
 })
+
+test('discards a moved submodule, putting it back at the recorded commit', async () => {
+  const library = createRepo()
+  const project = createRepo()
+  project.git('-c', 'protocol.file.allow=always', 'submodule', 'add', library.path, 'lib')
+  project.commit('add lib')
+  const lib = (...args: string[]) =>
+    execFileSync('git', args, { cwd: join(project.path, 'lib'), encoding: 'utf8' }).trim()
+  const recorded = lib('rev-parse', 'HEAD')
+  const identity = ['-c', 'user.name=T', '-c', 'user.email=t@example.com']
+  lib(...identity, '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'newer')
+
+  const { app, window } = await launch()
+  await openRepo(app, window, project.path)
+  await selectChange(window, 'lib')
+  await window.getByRole('region', { name: 'Unstaged', exact: true }).hover()
+  await window.getByRole('button', { name: 'Discard all' }).click()
+  await window.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect.poll(() => lib('rev-parse', 'HEAD')).toBe(recorded)
+  await expect(window.getByText('Your working tree is clean')).toBeVisible()
+  const sidebar = window.getByRole('navigation', { name: 'Repository' })
+  await expect(sidebar.getByRole('button', { name: 'lib', exact: true })).toHaveAttribute(
+    'title',
+    /Up to date/,
+  )
+  await app.close()
+})
