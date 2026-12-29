@@ -127,6 +127,34 @@ describe('branches', () => {
     await deleteBranch(repo.path, 'wip', true)
   })
 
+  it('deletes a branch merged into one that isn’t checked out', async () => {
+    const repo = await repoWithCommit()
+    await createBranch(repo.path, 'release', { checkout: true })
+    await repo.write('r.txt', 'r')
+    await repo.commit('release work')
+    await checkoutBranch(repo.path, 'main')
+    await createBranch(repo.path, 'development', { checkout: true })
+    await repo.git('merge', '-q', '--no-ff', '-m', 'merge release', 'release')
+    await checkoutBranch(repo.path, 'main')
+
+    // git itself refuses: it only compares with main.
+    await expect(repo.git('branch', '-d', 'release')).rejects.toThrow('not fully merged')
+    await deleteBranch(repo.path, 'release')
+    expect((await getRefs(repo.path)).map((r) => r.name).sort()).toEqual(['development', 'main'])
+  })
+
+  it('still refuses when only some of the commits are on another branch', async () => {
+    const repo = await repoWithCommit()
+    await createBranch(repo.path, 'release', { checkout: true })
+    await repo.write('r.txt', 'r')
+    await repo.commit('release work')
+    await createBranch(repo.path, 'development')
+    await repo.write('late.txt', 'late')
+    await repo.commit('added after the merge')
+    await checkoutBranch(repo.path, 'main')
+    await expect(deleteBranch(repo.path, 'release')).rejects.toThrow('not fully merged')
+  })
+
   it('moves a branch to another commit', async () => {
     const repo = await repoWithCommit()
     const base = (await repo.git('rev-parse', 'HEAD')).trim()

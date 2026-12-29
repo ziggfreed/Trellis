@@ -50,6 +50,38 @@ test('double-clicking a remote branch in the sidebar checks it out as a local br
   await app.close()
 })
 
+test('deleting a branch only warns when its commits are on no other branch', async () => {
+  const repo = createRepo()
+  for (const name of ['release', 'wip']) {
+    repo.git('switch', '-q', '-c', name, 'main')
+    repo.write(`${name}.txt`, `${name}\n`)
+    repo.commit(`${name} work`)
+  }
+  // release is merged into development, but not into main (checked out).
+  repo.git('switch', '-q', '-c', 'development', 'main')
+  repo.git('merge', '-q', '--no-ff', '-m', 'merge release', 'release')
+  repo.git('switch', '-q', 'main')
+
+  const { app, window } = await launch()
+  await openRepo(app, window, repo.path)
+  const startDelete = async (name: string) => {
+    await sidebar(window)
+      .getByRole('button', { name: new RegExp(`^${name}`) })
+      .click({ button: 'right' })
+    await window.getByRole('menuitem', { name: 'Delete…' }).click()
+    await window.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
+  }
+  await startDelete('release')
+  await expect(window.getByText('Deleted release')).toBeVisible()
+  expect(repo.git('branch', '--list', 'release').trim()).toBe('')
+
+  await startDelete('wip')
+  await expect(window.getByText('wip has unmerged commits')).toBeVisible()
+  await window.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  expect(repo.git('branch', '--list', 'wip').trim()).toBe('wip')
+  await app.close()
+})
+
 test('double-clicking a commit in the history checks out its branch', async () => {
   const repo = createRepo()
   repo.git('switch', '-q', '-c', 'feature')

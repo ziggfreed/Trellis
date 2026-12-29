@@ -133,11 +133,36 @@ export async function moveBranch(repoPath: string, name: string, target: string)
 }
 
 /**
- * Delete a local branch. Without `force`, git refuses if the branch has
- * commits that aren't merged anywhere (so nothing is lost by accident).
+ * Delete a local branch. Without `force`, this fails with git's "not fully
+ * merged" error if the branch has commits that aren't on any other local or
+ * remote branch (so nothing is lost by accident).
+ *
+ * `git branch -d` alone is stricter: it only looks at the branch's upstream,
+ * or at the checked-out branch if it has none. A release branch merged into
+ * development is refused while you're on main, though every commit is safe.
+ * So when git refuses, check all the other branches before giving up.
  */
 export async function deleteBranch(repoPath: string, name: string, force = false): Promise<void> {
-  await runGit(['branch', force ? '-D' : '-d', name], { cwd: repoPath })
+  if (!force) {
+    try {
+      await runGit(['branch', '-d', name], { cwd: repoPath })
+      return
+    } catch (error) {
+      const unmerged = error instanceof GitError && error.message.includes('not fully merged')
+      if (!unmerged || !(await isOnAnotherBranch(repoPath, name))) throw error
+    }
+  }
+  await runGit(['branch', '-D', name], { cwd: repoPath })
+}
+
+/** Whether another local or remote branch contains all of a branch's commits. */
+async function isOnAnotherBranch(repoPath: string, name: string): Promise<boolean> {
+  const ref = `refs/heads/${name}`
+  const { stdout } = await runGit(
+    ['for-each-ref', '--format=%(refname)', `--contains=${ref}`, 'refs/heads', 'refs/remotes'],
+    { cwd: repoPath },
+  )
+  return stdout.split('\n').some((other) => other !== '' && other !== ref)
 }
 
 /**
