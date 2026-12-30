@@ -61,9 +61,20 @@ const PROGRESS_LINE =
 const MAX_ERROR_LINES = 12
 
 /**
+ * One call in a stack trace, "   at Some.Method(String arg)". Git Credential
+ * Manager (.NET) and Node-based hooks print these when they crash.
+ */
+const STACK_FRAME = /^\s+at \S/
+
+/**
  * The useful part of git's error output for an error message: progress
  * lines dropped (git separates their updates with \r), and at most the last
  * MAX_ERROR_LINES lines, since git prints the actual error last.
+ *
+ * A crashed helper does the opposite: its error comes first, followed by a
+ * long stack trace that would push it out of those last lines. So when the
+ * output is too long, each run of stack frames is first cut to its top one
+ * (where the crash happened).
  */
 export function errorDetail(stderr: string): string {
   const lines = stderr
@@ -71,7 +82,11 @@ export function errorDetail(stderr: string): string {
     .map((line) => line.trimEnd())
     .filter((line) => line.trim() !== '' && !PROGRESS_LINE.test(line))
   if (lines.length <= MAX_ERROR_LINES) return lines.join('\n')
-  return ['…', ...lines.slice(-MAX_ERROR_LINES)].join('\n')
+  const short = lines.filter(
+    (line, i) => !(STACK_FRAME.test(line) && i > 0 && STACK_FRAME.test(lines[i - 1]!)),
+  )
+  if (short.length <= MAX_ERROR_LINES) return short.join('\n')
+  return ['…', ...short.slice(-MAX_ERROR_LINES)].join('\n')
 }
 
 /** Thrown when git exits with an unexpected code or can't be started. */
@@ -106,7 +121,7 @@ export interface GitCommandEvent {
   /**
    * Why it failed (git's error output, progress lines dropped), or undefined
    * if it succeeded. An exit code the caller expects (some commands use 1 to
-   * mean "no") isn't a failure.
+   * mean "no") isn't a failure. Just "cancelled" if Trellis stopped it.
    */
   error?: string
 }
@@ -440,7 +455,11 @@ function startGit(
       options.onStderr?.(chunk.toString('utf8'))
     })
 
-    const notify = (exitCode: number | null, error?: string) => {
+    const notify = (exitCode: number | null, failure?: string) => {
+      // When Trellis stops a command, git's helpers may complain as they die
+      // (a credential manager prints a whole crash report). That isn't why
+      // the command failed, so don't log it as if it were.
+      const error = failure && options.signal?.aborted ? 'cancelled' : failure
       const event: GitCommandEvent = {
         args,
         cwd: options.cwd,
