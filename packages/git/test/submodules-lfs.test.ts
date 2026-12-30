@@ -11,6 +11,7 @@ import {
   getLfsVersion,
   getStatus,
   getSubmodules,
+  ignoredPaths,
   lfsTrack,
   lfsUntrack,
   onGitCommand,
@@ -90,6 +91,22 @@ describe('submodules', () => {
     // A fresh submodule checkout follows the machine's line-ending setting (CRLF on Windows).
     const readme = await readFile(join(clone.path, 'lib', 'README.md'), 'utf8')
     expect(readme.replace(/\r\n/g, '\n')).toBe('# test\n')
+  })
+
+  it("checks ignored paths inside a submodule against the submodule's own rules", async () => {
+    const library = await repo()
+    await library.write('.gitignore', 'obj/\n')
+    await library.commit('ignore build output')
+    const project = await repo()
+    await project.git('-c', 'protocol.file.allow=always', 'submodule', 'add', library.path, 'lib')
+    await project.write('.gitignore', '*.log\n')
+    await project.commit('add lib')
+    // obj/ is only ignored in the submodule, *.log only in the project.
+    expect(
+      await ignoredPaths(project.path, [
+        ...['a.log', 'obj/x.cache', 'lib', 'lib/obj/x.cache', 'lib/a.log', 'lib/README.md'],
+      ]),
+    ).toEqual(['a.log', 'lib/obj/x.cache'])
   })
 
   /** A project whose submodule `lib` has moved to a newer commit than recorded. */

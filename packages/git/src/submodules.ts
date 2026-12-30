@@ -46,17 +46,29 @@ export function parseGitmodules(output: string): Map<string, { path?: string; ur
   return modules
 }
 
-/** The repository's submodules (top level; nested ones show when opened as a tab). */
-export async function getSubmodules(repoPath: string): Promise<Submodule[]> {
+/** What .gitmodules declares: name → {path, url}. Empty if there's no such file. */
+async function readGitmodules(
+  repoPath: string,
+): Promise<Map<string, { path?: string; url?: string }>> {
   // Most repositories have no .gitmodules: say so without starting git.
   // This runs on every refresh, and a process start costs real time on
   // Windows (antivirus often scans each one).
-  if (!existsSync(join(repoPath, '.gitmodules'))) return []
+  if (!existsSync(join(repoPath, '.gitmodules'))) return new Map()
   const config = await runGit(
     ['config', '-f', '.gitmodules', '--get-regexp', '^submodule\\.'],
     { cwd: repoPath, okExitCodes: [0, 1] }, // 1: no .gitmodules / no entries
   )
-  const declared = parseGitmodules(config.stdout)
+  return parseGitmodules(config.stdout)
+}
+
+/** Folders of the submodules declared in .gitmodules (quicker than getSubmodules). */
+export async function submodulePaths(repoPath: string): Promise<string[]> {
+  return [...(await readGitmodules(repoPath)).values()].flatMap(({ path }) => (path ? [path] : []))
+}
+
+/** The repository's submodules (top level; nested ones show when opened as a tab). */
+export async function getSubmodules(repoPath: string): Promise<Submodule[]> {
+  const declared = await readGitmodules(repoPath)
   if (declared.size === 0) return []
   const status = await runGit(['submodule', 'status'], { cwd: repoPath, okExitCodes: [0, 1] })
   const states = new Map(parseSubmoduleStatus(status.stdout).map((s) => [s.path, s]))
