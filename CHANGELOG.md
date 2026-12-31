@@ -6,6 +6,12 @@ All notable changes to Trellis are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The git log shows why a credential manager crashed.** Its long stack trace used to push the actual error message out of view.
+- **Commands Trellis stops itself are logged as "cancelled".** A background fetch that makes way for something you started could look like a crash in the git log.
+- **Build output in a submodule no longer causes needless refreshes.** Trellis now checks files inside a submodule against the submodule's own ignore rules, instead of failing with "Pathspec is in submodule".
+
 ## [0.15.2] - 2026-12-29
 
 ### Fixed

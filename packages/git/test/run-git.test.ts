@@ -34,6 +34,25 @@ describe('runGit', () => {
     expect((error as GitError).result?.exitCode).not.toBe(0)
   })
 
+  it('logs a command Trellis stopped as cancelled, not with what it printed', async () => {
+    repo = await createTempRepo()
+    const events: GitCommandEvent[] = []
+    const unsubscribe = onGitCommand((event) => events.push(event))
+    try {
+      const controller = new AbortController()
+      // An alias that complains, then keeps running until it's stopped.
+      const command = runGit(['-c', 'alias.hang=!echo crashed >&2; exec sleep 5', 'hang'], {
+        cwd: repo.path,
+        signal: controller.signal,
+        onStderr: () => controller.abort(),
+      })
+      await expect(command).rejects.toBeInstanceOf(GitError)
+      expect(events.at(-1)?.error).toBe('cancelled')
+    } finally {
+      unsubscribe()
+    }
+  })
+
   it('does not throw for exit codes listed in okExitCodes', async () => {
     repo = await createTempRepo()
     await repo.write('a.txt', 'a')
@@ -224,5 +243,19 @@ describe('errorDetail', () => {
     expect(detail[0]).toBe('…')
     expect(detail.at(-1)).toBe('line 29')
     expect(detail).toHaveLength(13)
+  })
+
+  it("keeps a crashed helper's message, which comes before its long stack trace", () => {
+    const frames = Array.from({ length: 30 }, (_, i) => `   at Some.Class.Method${i}(Object o)`)
+    const stderr = [
+      'Unhandled Exception: System.Exception: Failed to read the config',
+      ...frames,
+      "fatal: could not read Username for 'https://example.com'",
+    ].join('\r\n')
+    expect(errorDetail(stderr)).toBe(
+      'Unhandled Exception: System.Exception: Failed to read the config\n' +
+        '   at Some.Class.Method0(Object o)\n' +
+        "fatal: could not read Username for 'https://example.com'",
+    )
   })
 })

@@ -455,7 +455,10 @@ export async function registerIpcHandlers(settings: SettingsStore): Promise<IpcS
 
   const commandLog = new CommandLog((entry) => {
     sendToAllWindows('git:command', entry)
-    if (entry.error) {
+    if (entry.error === 'cancelled') {
+      // Trellis stopped it (e.g. a background fetch making way for a pull): not a problem.
+      appLog.info(`git ${entry.args.join(' ')} was cancelled (in ${entry.cwd})`)
+    } else if (entry.error) {
       appLog.warn(
         `git ${entry.args.join(' ')} failed (exit ${entry.exitCode ?? 'none'}, in ${entry.cwd}): ${entry.error}`,
       )
